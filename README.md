@@ -22,7 +22,7 @@ pnpm add -g @deepseek-ai/dsh@0.2.2-rc.1
 dsh plugin --profile desktop add dsh-mimo-context
 
 # 钉版本
-dsh plugin --profile desktop add dsh-mimo-context@0.6.0
+dsh plugin --profile desktop add dsh-mimo-context@0.6.2
 ```
 
 从 GitHub 安装（拿最新未发版代码 / 等不及镜像同步时）：
@@ -30,7 +30,7 @@ dsh plugin --profile desktop add dsh-mimo-context@0.6.0
 dsh plugin --profile desktop add github:dunxuan/dsh-mimo-context
 
 # 钉 tag / commit
-dsh plugin --profile desktop add github:dunxuan/dsh-mimo-context#v0.6.0
+dsh plugin --profile desktop add github:dunxuan/dsh-mimo-context#v0.6.2
 ```
 
 本地路径安装（改代码调试）：
@@ -156,6 +156,27 @@ DSH 原生 compaction 触发 `N = floor(min(0.8W, W − O − 65536))`，本插�
 | `mimo_dream` | 合并项目 MEMORY |
 | `mimo_distill` | 生成项目 skill |
 
+### 工具 schema 契约（自 0.6.2）
+
+DSH 的 `tools.register()` 把 `definition.parameters` **当作原始 JSON Schema 原样存下来**：它只对 `output.schema` 做 `assertSupportedJsonSchema()`，不会跑 `defineTool()` 用的那套「作者简写 → 对象根」编译器。所以在 `tools.register()` 里直接写属性表，发给提供商的就是裸属性表：
+
+```json
+{ "focus": { "type": "string", "description": "..." } }
+```
+
+宽容的 OpenAI 兼容厂商能跑，但会在采样前严格校验工具根的厂商（xAI Responses，即 `xai-oauth` 路由）会把整轮请求打回：`[invalid_client_tool_schema] ... tool parameter root must be an object type`。这类失败与凭证/额度无关，换个厂商模型又立刻正常，所以很容易误判。
+
+本插件所有工具定义统一过 `lib/tool-schema.js` 的 `normalizeToolDefinition()`，把作者简写编译成对象根：
+
+```js
+// 作者简写
+{ focus: { type: 'string', description: '...' } }
+// 注册时实际发给模型的
+{ type: 'object', properties: { focus: { type: 'string', description: '...' } }, required: [...] }
+```
+
+规则：**`parameters` 必须是对象根 JSON Schema**（`type: 'object'` + `properties`）。手写原始 schema 时，`toParameterSchema()` 会原样深拷贝透传（幂等，不会把 `properties` 再镶一层）。注册末尾还有 `parameterSchemaViolations()` 兜底：万一将来有人绕过包装器直接 `tools.register()`，插件会在日志里点名报出坏 schema，而不是等到换厂商路由时才 400。`npm test` 覆盖上述全部行为。
+
 ## 命令
 
 `/mimo-status`、`/mimo-checkpoint`、`/mimo-rebuild`、`/mimo-compact`、`/mimo-memory [search <q>]`、`/mimo-history [all] <q>`、`/mimo-dream`、`/mimo-distill [focus]`。
@@ -193,20 +214,29 @@ DSH 原生 compaction 触发 `N = floor(min(0.8W, W − O − 65536))`，本插�
 
 ## 验证
 
+工具 schema 契约（无需宿主，纯 Node）：
+
 ```powershell
 cd dsh-mimo-context
-node --test tests/unit.test.mjs
-cd test-harness
-node run-headless.mjs --profile mimo-e2e --tool-turns 14 --log-dir ..\e2e-final25
-# tools-loop writer：在 profile cordis.patch.yml 临时设 writerBackend: tools
-node run-headless.mjs --profile mimo-e2e --tool-turns 14 --log-dir ..\e2e-final24
-# provider overflow（fake + 注入 400 的代理）
-node run-overflow.mjs --profile mimo-overflow --trigger-at 8 --log-dir ..\e2e-overflow-final
-cd ..\e2e
-node verify-e2e.mjs <session.v4.jsonl.zstd> --memory <session dir> --log ..\e2e-final25
+npm test          # = node --test
 ```
 
-见 [REPORT.md](docs/REPORT.md) 与 [MIMO-FIDELITY.md](docs/MIMO-FIDELITY.md)。
+含 12 个用例：作者简写 → 对象根编译、`required` 收集与剥离、幂等透传（`properties` 不被二次嵌套）、输入不被改写、10 个 `mimo_*` 工具的真名与 required 列表不漂移、`tools.register()` 只能经包装器调用、坏 schema 会被 `parameterSchemaViolations()` 点名。
+
+e2e（本机 harness，未随包发布——`test-harness/` 与 `tests/` 是开发机上的目录）：
+
+```powershell
+node test-harness/run-headless.mjs --profile mimo-e2e --tool-turns 14 --log-dir ..\e2e-final25
+# tools-loop writer：在 profile cordis.patch.yml 临时设 writerBackend: tools
+node test-harness/run-headless.mjs --profile mimo-e2e --tool-turns 14 --log-dir ..\e2e-final24
+# provider overflow（fake + 注入 400 的代理）
+node test-harness/run-overflow.mjs --profile mimo-overflow --trigger-at 8 --log-dir ..\e2e-overflow-final
+node e2e/verify-e2e.mjs <session.v4.jsonl.zstd> --memory <session dir> --log ..\e2e-final25
+```
+
+跨厂商手测（0.6.2 的回归项）：装好后切到 `xai-oauth / <任意模型>` 发一条消息，应能正常出结果；`dsh` 日志里不应出现 `invalid_client_tool_schema`，也不应出现本插件的 schema 告警。
+
+见 [CHANGELOG.md](CHANGELOG.md)、[REPORT.md](docs/REPORT.md) 与 [MIMO-FIDELITY.md](docs/MIMO-FIDELITY.md)。
 
 ## License
 
