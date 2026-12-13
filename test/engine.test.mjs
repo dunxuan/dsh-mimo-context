@@ -64,7 +64,10 @@ test('every failure path falls back to the backend summarizer', () => {
   // One implementation serves the mounted engine and the zero-touch install, and
   // it has exactly one exit: the `original` summarizer bound by the caller.
   assert.match(engineCode, /export function createRebuildSummarizer\(deps\)/)
-  assert.equal([...engineCode.matchAll(/return original\(input, agent, signal\)/g)].length, 1)
+  const fallbacks = [...engineCode.matchAll(/return original\(input, agent, signal\)/g)].length
+  assert.ok(fallbacks >= 1, 'every miss must reach the backend summarizer')
+  // Lossless-or-nothing: a span the digest cannot carry falls back before serving.
+  assert.match(engineCode, /const carried = spanTokens <= \(config\.spanDigestTokens \?\? 24000\)/)
   assert.match(engineCode, /catch \(error\) \{[\s\S]*?logger\?\.warn\?\.\(/)
   assert.equal(/throw error/.test(engineCode), false, 'a memory failure must never propagate out of summarize()')
   // The class must delegate, so the two entry points cannot drift apart.
