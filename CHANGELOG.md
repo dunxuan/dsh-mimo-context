@@ -2,6 +2,21 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.7.0
+
+### Changed
+
+- **工具面 10 → 5**：默认只注册 `mimo_context_status`、`mimo_memory_read`、`mimo_memory_write`、`mimo_memory_search`、`mimo_history_search`。工具 schema 每轮都计入请求，运维动作不该占模型的决定空间。
+- **运维工具改为按需开启**：`mimo_checkpoint` / `mimo_rebuild` / `mimo_dream` / `mimo_distill` 默认不再注册，设 `exposeAdminTools: true` 恢复；同样的能力仍可经 `/mimo-checkpoint`、`/mimo-rebuild`、`/mimo-dream`、`/mimo-distill` 使用。
+- **`mimo_task_progress` 默认关闭**（`taskProgress: false`），标记 deprecated，计划 0.8 移除：DSH 0.3 起任务树由官方 Timeline 插件负责，不再维护第二套任务账本。已有 `tasks/<id>/progress.md` 保持可读。
+- **版本声明显式化**：新增 `engines.dsh: ">=0.2.2-rc.1 <0.4.0-0"`，6 个 `@deepseek-ai/dsh*` peer 同步为同一 range。此前只靠 peer 的 `<0.3.0` 在 `includePrerelease` 下意外放行 0.3.0-rc.1；而两段写法 `<0.3` 会被 semver 改写成 `<0.3.0-0`，反而拒绝所有 0.3 预发布。
+- 挂载日志改为输出实际注册的工具名。
+
+### Added
+
+- [`docs/SEAM-MIGRATION.md`](docs/SEAM-MIGRATION.md)：MiMo Code 无限上下文移植到 DSH 0.3 的意见书——上游 v0.1.16→main 源码核对、三方评审、职责边界、`dsh-compaction` 后端 seam 的契约映射与 0.8 验收标准。
+- 测试 12 → 14 条：默认工具面、`engines.dsh` 三段式上限。
+
 ## 0.6.2
 
 ### Fixed
@@ -12,6 +27,13 @@
   - 注册末尾新增 `parameterSchemaViolations()` 兜底：若将来有定义绕过包装器直接 `tools.register()`，插件会在日志里点名报出坏 schema，而不是等换厂商路由时才 400。
   - 新增 `npm test`（12 个用例，纯 Node，不需要宿主）：覆盖上述编译规则、10 个工具真名与 required 列表不漂移、`tools.register()` 只能经包装器调用、坏 schema 检测。
   - README 补充「工具 schema 契约」小节：`parameters` 必须是对象根 JSON Schema。
+
+### Docs
+
+- 新增 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)：发布流程、npmmirror 镜像同步的成因/诊断/修复/验证、发布后检查清单，以及 2026-12-09 镜像滞留 21 天的事件记录。附 pnpm 侧两个坑：`minimumReleaseAge` 对"镜像缺版本"的硬失败语义，和 `lockfile-verified.jsonl` 缓存造成的"重跑就好"假象。
+- 新增 `scripts/sync-mirror.mjs`，并挂到 `postpublish` 与 `npm run sync:mirror`：发布后自动催镜像同步，并验证 packument、发布时间戳和 tarball 三者齐备。该目录不进 `files` 白名单，不影响包内容。
+- README 安装节补充镜像落后时的报错识别（`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` / `ERR_PNPM_NO_MATCHING_VERSION`）与「别跑 `pnpm clean --lockfile`」的提醒。
+- 修正 `docs/REPORT.md` 里指向不存在的 `plugin/README.md` 的死链。
 
 ## 0.6.1
 

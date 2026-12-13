@@ -4,7 +4,9 @@
 目标：在已可用的插件基础上，按 MiMo Code v0.1.16/main 源码逐项重新分析，把行为逻辑对齐到 MiMo，并在隔离环境重新端到端验证。
 状态：**完成**。未改动用户的 `~/.dsh/profiles/desktop` 或运行中的 GUI。
 
-逐项源码对照见 [MIMO-FIDELITY.md](MIMO-FIDELITY.md)；安装/配置见 [plugin/README.md](plugin/README.md)。
+逐项源码对照见 [MIMO-FIDELITY.md](MIMO-FIDELITY.md)；安装/配置见 [README.md](../README.md)。
+
+> 时效说明：本报告定格在 0.6.0/0.6.1 的第二轮对齐。0.6.2 的工具 schema 修复见 [CHANGELOG.md](../CHANGELOG.md)，发布与镜像同步流程见 [PUBLISHING.md](PUBLISHING.md)。
 
 ## 1. 本轮分析结论（MiMo 源码 → 实际改动）
 

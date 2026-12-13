@@ -33,6 +33,8 @@ dsh plugin --profile desktop add github:dunxuan/dsh-mimo-context
 dsh plugin --profile desktop add github:dunxuan/dsh-mimo-context#v0.6.2
 ```
 
+> **镜像落后时安装会失败，且报错不像镜像问题。** 走 `registry.npmmirror.com` 若报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`（`version not present in registry manifest`）或 `ERR_PNPM_NO_MATCHING_VERSION`，说明镜像里没有该版本，不是包坏了：`pnpm clean --lockfile` 会把它恶化成彻底装不上。诊断与一键修复见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+
 本地路径安装（改代码调试）：
 ```powershell
 dsh plugin --profile desktop add file:D:\path\to\dsh-mimo-context\plugin
@@ -150,11 +152,20 @@ DSH 原生 compaction 触发 `N = floor(min(0.8W, W − O − 65536))`，本插�
 | `mimo_memory_write` | 写 notes（replace/append；`memoryWrite=false` 时拒绝） |
 | `mimo_memory_search` | FTS5 搜索（+0.15 relative floor；失败回退关键词） |
 | `mimo_history_search` | 用 DSH `ctx.sessionQuery`（SQLite FTS5）搜索持久的 session 历史，对应 MiMo 的 history/trajectory 检索 |
-| `mimo_task_progress` | 写 tasks/<id>/progress.md |
-| `mimo_checkpoint` | 立即跑 writer |
-| `mimo_rebuild` | 排队 rebuild（下一次 pre-step 执行） |
-| `mimo_dream` | 合并项目 MEMORY |
-| `mimo_distill` | 生成项目 skill |
+
+以上 5 个是**默认工具面**（自 0.7.0）。工具 schema 每轮都计入请求，所以运维动作不再占模型的决定空间，改为命令：
+
+| 命令 | 等价工具 | 说明 |
+|---|---|---|
+| `/mimo-status` | `mimo_context_status` | 同上 |
+| `/mimo-checkpoint` | `mimo_checkpoint` | 立即跑 writer |
+| `/mimo-rebuild` | `mimo_rebuild` | 排队 rebuild（下一次 pre-step 执行） |
+| `/mimo-dream` | `mimo_dream` | 合并项目 MEMORY |
+| `/mimo-distill` | `mimo_distill` | 生成项目 skill |
+
+设 `exposeAdminTools: true` 可把 `mimo_checkpoint` / `mimo_rebuild` / `mimo_dream` / `mimo_distill` 重新挂回工具面（默认 `false`）。
+
+`mimo_task_progress`（写 `tasks/<id>/progress.md`）自 0.7.0 起**默认关闭**（`taskProgress: false`）并标记 deprecated：DSH 0.3 起任务树由官方 Timeline 插件负责，不再维护第二套任务账本。已有进度文件仍可读，需要旧行为时设 `taskProgress: true`。
 
 ### 工具 schema 契约（自 0.6.2）
 
@@ -236,7 +247,7 @@ node e2e/verify-e2e.mjs <session.v4.jsonl.zstd> --memory <session dir> --log ..\
 
 跨厂商手测（0.6.2 的回归项）：装好后切到 `xai-oauth / <任意模型>` 发一条消息，应能正常出结果；`dsh` 日志里不应出现 `invalid_client_tool_schema`，也不应出现本插件的 schema 告警。
 
-见 [CHANGELOG.md](CHANGELOG.md)、[REPORT.md](docs/REPORT.md) 与 [MIMO-FIDELITY.md](docs/MIMO-FIDELITY.md)。
+见 [CHANGELOG.md](CHANGELOG.md)、[REPORT.md](docs/REPORT.md) 与 [MIMO-FIDELITY.md](docs/MIMO-FIDELITY.md)。发布流程、npmmirror 镜像同步与安装故障排查见 [PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## License
 

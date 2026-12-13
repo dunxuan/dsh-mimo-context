@@ -72,9 +72,30 @@ function definitionFor(name) {
 }
 
 test('every model tool declared in lib/tools.js has a fixture here', () => {
-  // Guards against a future tool being added without schema coverage.
+  // Guards against a future tool being added without schema coverage. Since 0.7
+  // the admin tools sit behind `exposeAdminTools` and mimo_task_progress behind
+  // `taskProgress`, but every declaration still needs a schema fixture.
   const declared = [...toolsSource.matchAll(/name: '(mimo_[a-z_]+)'/g)].map((match) => match[1]).sort()
   assert.deepEqual(declared, Object.keys(TOOL_PARAMETERS).sort())
+})
+
+test('the default tool surface is the five model-facing tools', async () => {
+  const { DEFAULTS, normalizeConfig } = await import('../lib/config.js')
+  const config = normalizeConfig({})
+  assert.equal(DEFAULTS.taskProgress, false)
+  assert.equal(DEFAULTS.exposeAdminTools, false)
+  assert.equal(config.taskProgress, false)
+  assert.equal(config.exposeAdminTools, false)
+})
+
+test('engines.dsh admits the 0.3 line and rejects 0.4', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const range = manifest.engines?.dsh
+  assert.equal(typeof range, 'string', 'engines.dsh must exist so peer ranges stop deciding')
+  // Three-part bounds only: a two-part "<0.3" is rewritten to "<0.3.0-0" by semver
+  // and silently rejects every 0.3 prerelease.
+  assert.match(range, /^>=0\.2\.2-rc\.1 <0\.4\.0-0$/)
+  assert.ok(!/<0\.3(?!\.)/.test(range), 'no two-part upper bound')
 })
 
 test('tools.register() is only reached through the normalizing wrapper', () => {
