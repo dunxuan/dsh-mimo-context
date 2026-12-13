@@ -13,6 +13,11 @@
 - `boundaryInserts` / `lastBoundaryAt` 写进记忆 meta，`/mimo-status` 可见。
 - 关闭：`boundary: false`。
 
+### Notes
+
+- 边界插入采用官方 `compaction-tool-result-pruner` 同构的「影子定价 + 原地 1:1 替换」，因此**不持有压缩锁**：不写 `compaction/start|summary|end`，也就不存在崩溃留下未配对 start、把会话锁死的风险。代价是这次收缩不会以「一次压缩」出现在 UI 的压缩记录里（节点原地变短，位置不变）。
+- 若需要 UI 可见的压缩记录，替代实现是完整三件套（start/summary/end + 一次 `user/message` 替换）——评审提出过，但它把「崩溃后会话永久 busy」的风险一并引入，本版本不采用。
+
 ### 版本
 
 - 按维护者要求，版本号继续停在 0.x。

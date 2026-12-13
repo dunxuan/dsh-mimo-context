@@ -224,7 +224,7 @@ export function apply(ctx, rawConfig = {}) {
    * @param signal - turn cancellation.
    * @returns whether a boundary was inserted.
    */
-  function insertBoundaryIfDue(agent, scope, window, pressure, signal) {
+  async function insertBoundaryIfDue(agent, scope, window, pressure, signal) {
     if (!config.boundary) return false
     const session = agent?.session
     if (session === undefined || session === null) return false
@@ -232,12 +232,16 @@ export function apply(ctx, rawConfig = {}) {
     try {
       if (pressure < window.rebuildAt) return false
       // Another compaction in flight owns the surface; try again next step.
-      const events = typeof session.events === 'function' ? session.events() : undefined
+      // Await BEFORE any append: a bracket must not open between the lock check
+      // and the rewrite. Only a bounded tail is read, since a stale bracket from an
+      // earlier lifecycle is already ignored by the host.
+      const from = Math.max(0, (session.seq ?? 0) - 2000)
+      const events = typeof session.readEvents === 'function' ? await session.readEvents(from) : []
       if (hasOpenCompaction(events)) return false
       const meta = store.meta(scope)
       if (meta.lastCheckpointSeq === undefined || meta.lastCheckpointSeq === null) return false
       const priced = measure(ctx, session).nodes ?? []
-      const nodes = typeof session.surface?.nodes === 'symbol' ? [] : [...(session.surface?.nodes ?? [])]
+      const nodes = [...(session.surface?.nodes ?? [])]
       const bySeq = new Map(priced.map(node => [node.seq, node]))
       const entries = nodes.map((seq) => {
         const node = bySeq.get(seq)
@@ -256,7 +260,14 @@ export function apply(ctx, rawConfig = {}) {
       // has to be smaller than what it replaces.
       const dumpTokens = estimateTokens(built.text ?? '')
       if (dumpTokens >= plan.shadowedTokens) return false
-      const result = insertBoundary({ session, meter: ctx.get('tokenMeter'), plan, dump: built.text, logger })
+      const result = insertBoundary({
+        session,
+        meter: ctx.get('tokenMeter'),
+        plan,
+        dump: built.text,
+        logger,
+        balanced: seq => toolPairingBalancedBefore(session, seq) && toolPairingBalancedAfter(session, seq),
+      })
       if (result.rewritten === 0) return false
       store.setMeta(scope, {
         boundaryInserts: (meta.boundaryInserts ?? 0) + 1,
@@ -543,7 +554,7 @@ export function apply(ctx, rawConfig = {}) {
         // only writes memory. Two surfaces replacing one window would race for the
         // same compaction lock, so the decision moves there entirely.
         if (!engineOwnsWindow(agent) && !config.engine) {
-          if (insertBoundaryIfDue(agent, scope, window, measurement.totalTokens, payload.signal)) {
+          if (await insertBoundaryIfDue(agent, scope, window, measurement.totalTokens, payload.signal)) {
             return next()
           }
         }
