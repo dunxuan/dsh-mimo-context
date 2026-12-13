@@ -13,6 +13,10 @@
 - 检查点只取 text block（`textOnlyBlocks`），避免图片被后续定价误算；`summarize` 开头尊重 `signal`。
 - 测试 20 → 24 条：fit 守卫边界、text-only、引擎源码契约（含「不得出现 0.8/65536/thresholdRatio」反向断言）、主插件让位断言。
 
+### Fixed
+
+- **`/mimo-engine` 不再假装通用**：DSH 0.3 的宿主已不再读取 `$DSH_HOME/.agent-presets/<id>/`，那是声明式预设之前的约定；该目录只有在插件（例如预设管理器）重新 `register()` 时才继续生效。命令现在会判断本机属于哪种：legacy 目录 → 直接可改；声明式 → 明确说明只能通过覆盖 `@deepseek-ai/dsh-agent-preset` 那一行，并给出模板。避免在别人的机器上「跑了但什么也没改」。
+
 ### Deployment
 
 **默认零配置**：安装即按 0.7.0 的行为工作（记忆层 + 检查点 + 重建内容），窗口仍归宿主的压缩后端，不需要改任何 YAML。

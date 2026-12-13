@@ -15,6 +15,7 @@ import {
   inspectPresets,
   lineNamesPackage,
   replaceRowPackage,
+  presetMechanism,
   setEngine,
 } from '../lib/engine-install.js'
 
@@ -95,4 +96,27 @@ test('a preset without the reference row is left alone', () => {
   const results = setEngine(home, true, 'X')
   assert.equal(results[0].skipped, true)
   assert.equal(results[0].changed, 0)
+})
+
+test('the mechanism is reported honestly for a bundle-declared install', () => {
+  const home = mkdtempSync(join(tmpdir(), 'mimo-engine-decl-'))
+  mkdirSync(join(home, '.agent-presets'), { recursive: true })
+  const mechanism = presetMechanism(home)
+  assert.equal(mechanism.legacy, 0)
+  assert.equal(mechanism.declarationOnly, true)
+  // A declaration-based install cannot be switched by editing a directory;
+  // the command must say so and hand over the override template instead.
+  assert.match(mechanism.hint, /preset-<your preset>/)
+  assert.match(mechanism.hint, /dsh-mimo-context\/engine/)
+})
+
+test('a legacy install reports the editable row', () => {
+  const home = mkdtempSync(join(tmpdir(), 'mimo-engine-legacy-'))
+  const dir = join(home, '.agent-presets', 'standard')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'agent.cordis.yml'), PRESET, 'utf8')
+  const mechanism = presetMechanism(home)
+  assert.equal(mechanism.legacy, 1)
+  assert.equal(mechanism.declarationOnly, false)
+  assert.equal(mechanism.hint, '')
 })
