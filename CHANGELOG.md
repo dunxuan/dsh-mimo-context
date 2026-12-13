@@ -2,6 +2,32 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.8.0
+
+### Added
+
+- **MiMo 的「无限上下文」成为 DSH 正式压缩后端**：新增 `dsh-mimo-context/engine` 子路径，`MimoCompactionEngine extends BasicCompactionEngine`，只覆盖 seam 注释里点名的唯一钩子 `summarize()`——触发线、阈值、保留尾部、溢出恢复、`compaction/start|summary|end` 标记对、durable 锁、平衡范围选择、工具结果剪枝、`compaction/summary-error` waterfall 全部继承，不再复制。
+- **预缩放守卫**：宿主的「替换必须小于被遮蔽区」校验发生在钩子返回之后，且不可恢复；引擎在返回前用 `fitsWithin()` 自估，不收缩就交回继承的 LLM 摘要器，模型切换与 overflow 路径不再被拖死。
+- **`engine` 开关**（默认 `false`）：开启后主插件不再在 `agent/pre-step` 决策 rebuild、也不再 prepend `agent/request-error`，避免两个 surface 抢同一把压缩锁。
+- 检查点只取 text block（`textOnlyBlocks`），避免图片被后续定价误算；`summarize` 开头尊重 `signal`。
+- 测试 20 → 24 条：fit 守卫边界、text-only、引擎源码契约（含「不得出现 0.8/65536/thresholdRatio」反向断言）、主插件让位断言。
+
+### Deployment
+
+引擎必须挂进 preset 的压缩隔离组顶替 `compaction-basic`，否则是死代码：
+
+```yaml
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate: { compaction: true, toolResultPruner: true }
+  config:
+    - id: compaction-basic
+      name: 'dsh-mimo-context/engine'   # 原为 @deepseek-ai/dsh-compaction-basic
+```
+
+同时在 MiMo 主插件行设 `engine: true`。
+
 ## 0.7.0
 
 ### Changed

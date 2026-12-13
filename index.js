@@ -427,7 +427,10 @@ export function apply(ctx, rawConfig = {}) {
       if (measurement !== undefined) {
         await fireCheckpoints(agent, scope, state, measurement.totalTokens, window)
 
-        const cooldownActive = Date.now() - state.lastRebuildAt < config.rebuildCooldownMs
+        // With `engine: true` the seam's engine owns the window and this plugin
+        // only writes memory. Two surfaces replacing one window would race for the
+        // same compaction lock, so the decision moves there entirely.
+        const cooldownActive = config.engine || Date.now() - state.lastRebuildAt < config.rebuildCooldownMs
         const shouldRebuild = config.autoRebuild && (
           state.pendingRebuild ||
           (measurement.totalTokens >= window.rebuildAt && !cooldownActive)
@@ -556,6 +559,8 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   async function onRequestError(payload, next) {
+    // The seam engine handles provider overflow once it is mounted.
+    if (config.engine) return next()
     const { agent, failure, signal } = payload ?? {}
     if (!config.overflowRebuild || failure?.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal?.aborted) return next()
     if (!agent || !agent.session) return next()
