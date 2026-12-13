@@ -2,6 +2,15 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.9.1
+
+### Fixed
+
+- **跨度尾部不再被丢**：写手的 watermark 与被替换跨度由两套策略决定（前者刻意停在尾部之前），只交 dump 会丢掉 `(watermark, 跨度末]` 之间的内容。新增 `renderSpanDigest()`，把这段以原文（按预算截断）附在 dump 之后，再交给 `fitsWithin` 判定；装不下就整体回退后端摘要。
+- **覆盖度守卫**：没有任何成功写手（无 watermark）时不再渲染 dump——模板不能顶替真实历史。
+- **避免二次包裹**：热装遇到自家引擎（`MimoCompactionEngine`）直接跳过，不再把 dump 逻辑叠一层。
+- **失败可见**：热装失败只告警一次，并在 `/mimo-engine status` 里显示 `hot:off`。
+
 ## 0.9.0
 
 ### Changed

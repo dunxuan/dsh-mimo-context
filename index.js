@@ -141,6 +141,7 @@ export function apply(ctx, rawConfig = {}) {
   }
   /** Instances this plugin patched, so disabling it puts the backend back. */
   const patchedServices = new Set()
+  let state_hotSwapWarned = false
   const rebuildSummarizer = createRebuildSummarizer({ store, config, meter: ctx.get('tokenMeter'), logger })
 
   /**
@@ -156,6 +157,9 @@ export function apply(ctx, rawConfig = {}) {
     try {
       const service = ctx.get('agentPresets')?.serviceFor?.(agent, 'compaction')
       if (service === undefined || service === null) return false
+      // The mounted engine already serves the dump; wrapping it again would run the
+      // rebuild twice and fall back to its own LLM summarizer on the second pass.
+      if (service.constructor?.name === 'MimoCompactionEngine') return true
       if (verifyEngine(service)) return true
       if (hasEngine(service)) return false
       const installed = installEngine(service, rebuildSummarizer)
@@ -166,7 +170,11 @@ export function apply(ctx, rawConfig = {}) {
       }
       return false
     } catch (error) {
-      logger.debug?.(`dsh-mimo-context: compaction service not swappable: ${String(error && error.message || error)}`)
+      const message = String(error && error.message || error)
+      if (!state_hotSwapWarned) {
+        state_hotSwapWarned = true
+        logger.warn(`dsh-mimo-context: could not install the rebuild summarizer on this session's compaction service (${message}); compaction keeps the host summarizer. Set hotSwap=false to silence this.`)
+      }
       return false
     }
   }

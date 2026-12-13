@@ -13,6 +13,7 @@ import {
   MIMO_SUMMARY_MODEL,
   MIMO_SUMMARY_PROVIDER,
   fitsWithin,
+  renderSpanDigest,
   summaryResultFromBlocks,
   textOnlyBlocks,
   usableSummaryBlocks,
@@ -110,4 +111,35 @@ test('the plugin stands down when the engine owns the window', () => {
   assert.match(source, /const engineOwned = config\.engine \|\| engineOwnsWindow\(agent\)/)
   assert.match(source, /const cooldownActive = engineOwned \|\| Date\.now\(\) - state\.lastRebuildAt/)
   assert.match(source, /if \(config\.engine \|\| engineOwnsWindow\(payload\?\.agent\)\) return next\(\)/)
+})
+
+test('the span digest carries what the watermark cannot cover', () => {
+  const messages = [
+    { role: 'user', content: 'oldest request' },
+    { role: 'assistant', content: [{ type: 'text', text: 'an answer' }, { type: 'tool_use', id: 'x' }] },
+    { role: 'user', content: 'newest request' },
+  ]
+  const digest = renderSpanDigest(messages, 2000)
+  assert.equal(digest.type, 'text')
+  // Oldest first, and both roles survive; non-text blocks are ignored, not fatal.
+  assert.match(digest.text, /\[user\] oldest request/)
+  assert.match(digest.text, /\[assistant\] an answer/)
+  assert.match(digest.text, /\[user\] newest request/)
+  assert.equal(digest.text.includes('tool_use'), false)
+})
+
+test('the digest respects its budget and skips empty spans', () => {
+  const big = [{ role: 'user', content: 'x'.repeat(500) }]
+  const digest = renderSpanDigest(big, 100)
+  assert.ok(digest.text.length < 700, 'must stay near the budget')
+  assert.match(digest.text, /…/)
+  assert.equal(renderSpanDigest([]), null)
+  assert.equal(renderSpanDigest(undefined), null)
+  assert.equal(renderSpanDigest([{ role: 'user', content: [] }]), null)
+})
+
+test('a dump without a successful writer is never served', () => {
+  // The store would render a template, which must not replace real history.
+  assert.match(engineCode, /const covered = Number\.isFinite\(meta\.writerCalls\) && meta\.writerCalls > 0/)
+  assert.match(engineCode, /const built = covered \? buildRebuildBlocks/)
 })
