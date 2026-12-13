@@ -625,6 +625,16 @@ export function apply(ctx, rawConfig = {}) {
   ctx.on('agent/pre-step', onPreStep)
   ctx.on('agent/request-error', onRequestError, { prepend: true })
   logger.info('dsh-mimo-context: mounted (MiMo checkpoints + rebuild dump + memory)')
+  // Discoverability without surprise: the engine can only take over from inside a
+  // preset's compaction realm, so tell the user the switch exists instead of
+  // rewriting their preset for them.
+  try {
+    const rows = inspectPresets(dshHome())
+    const ownsCompaction = rows.some(entry => entry.engine)
+    if (!ownsCompaction) {
+      logger.info('dsh-mimo-context: the MiMo compaction backend is available but not mounted; run /mimo-engine enable to let it own the window (and /mimo-engine verify to check readiness)')
+    }
+  } catch {}
 
   if (debugEnabled) {
     try {
