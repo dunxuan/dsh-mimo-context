@@ -2,6 +2,21 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.10.0
+
+### Added
+
+- **边界插入（`boundary`，默认开）——MiMo `insertRebuildBoundary` 的等价物**：当没有引擎接管压缩、且压力越过 rebuild 线时，插件在 `agent/pre-step` 主动把窗口起点推到检查点：对区间内每个节点先写 `compaction/prune` 影子定价、再以 `surfaceOp: { op:'replace', startSeq:seq, endSeq:seq }` **原地**回落——与官方 `compaction-tool-result-pruner` 完全同构，不新增/删除节点，因此后续表层位置不变，任何并发压缩的区间稳定性检查仍然成立。
+- **无损由构造保证**：区间上界取检查点水位（`lastCheckpointSeq`），水位之后的内容原样保留；因此不存在「既不在检查点、也不在保留尾」的空档。
+- **礼让而非竞争**：存在未配对 `compaction/start` 时本轮不动；`planBoundary` 还要求保留尾 ≥ `tailMinTokens`、区间 token > 0、dump 小于被遮蔽区，任一不满足即放弃，交给宿主后端。
+- 只收缩 proxy 文本，**不动 tool_use / tool_result / 图片块**，配对关系天然保持；检查点 dump 挂到首个被收缩节点上。
+- `boundaryInserts` / `lastBoundaryAt` 写进记忆 meta，`/mimo-status` 可见。
+- 关闭：`boundary: false`。
+
+### 版本
+
+- 按维护者要求，版本号继续停在 0.x。
+
 ## 0.9.1
 
 ### Changed

@@ -213,6 +213,62 @@ export function apply(ctx, rawConfig = {}) {
   registerTools(runtime)
   registerCommands(runtime)
 
+  /**
+   * Move this session's window start to its checkpoint (MiMo's boundary insert).
+   * Runs only when nothing else owns compaction: no mounted engine, no open
+   * compaction bracket, a usable watermark, and a span the planner accepts.
+   * @param agent - agent whose surface is rewritten.
+   * @param scope - memory scope holding the checkpoint.
+   * @param window - resolved window facts (rebuild line, tail floor).
+   * @param pressure - measured tokens for this step.
+   * @param signal - turn cancellation.
+   * @returns whether a boundary was inserted.
+   */
+  function insertBoundaryIfDue(agent, scope, window, pressure, signal) {
+    if (!config.boundary) return false
+    const session = agent?.session
+    if (session === undefined || session === null) return false
+    signal?.throwIfAborted?.()
+    try {
+      if (pressure < window.rebuildAt) return false
+      // Another compaction in flight owns the surface; try again next step.
+      const events = typeof session.events === 'function' ? session.events() : undefined
+      if (hasOpenCompaction(events)) return false
+      const meta = store.meta(scope)
+      if (meta.lastCheckpointSeq === undefined || meta.lastCheckpointSeq === null) return false
+      const priced = measure(ctx, session).nodes ?? []
+      const nodes = typeof session.surface?.nodes === 'symbol' ? [] : [...(session.surface?.nodes ?? [])]
+      const bySeq = new Map(priced.map(node => [node.seq, node]))
+      const entries = nodes.map((seq) => {
+        const node = bySeq.get(seq)
+        return {
+          seq,
+          tokens: node?.tokens ?? 0,
+          heuristicTokens: node?.heuristicTokens ?? node?.tokens ?? 0,
+          system: session.eventAt(seq)?.type === 'system/message',
+        }
+      })
+      const plan = planBoundary(entries, meta.lastCheckpointSeq, config.tailMinTokens)
+      if (plan === null) return false
+      const built = buildRebuildBlocks(store, scope, config, { ctx, agent })
+      if (built === null) return false
+      // Lossless by construction: the span ends at the watermark, so the dump only
+      // has to be smaller than what it replaces.
+      const dumpTokens = estimateTokens(built.text ?? '')
+      if (dumpTokens >= plan.shadowedTokens) return false
+      const result = insertBoundary({ session, meter: ctx.get('tokenMeter'), plan, dump: built.text, logger })
+      if (result.rewritten === 0) return false
+      store.setMeta(scope, {
+        boundaryInserts: (meta.boundaryInserts ?? 0) + 1,
+        lastBoundaryAt: nowIso(),
+        lastBoundaryNodes: result.rewritten,
+      })
+      return true
+    } catch (error) {
+      logger.warn(`dsh-mimo-context: boundary insertion skipped: ${String(error && error.message || error)}`)
+      return false
+    }
+  }
   function thresholdsFor(window, state) {
     try {
       return resolveCheckpointLadder(config, window.rebuildAt)
@@ -486,6 +542,11 @@ export function apply(ctx, rawConfig = {}) {
         // With `engine: true` the seam's engine owns the window and this plugin
         // only writes memory. Two surfaces replacing one window would race for the
         // same compaction lock, so the decision moves there entirely.
+        if (!engineOwnsWindow(agent) && !config.engine) {
+          if (insertBoundaryIfDue(agent, scope, window, measurement.totalTokens, payload.signal)) {
+            return next()
+          }
+        }
         const engineOwned = config.engine || engineOwnsWindow(agent)
         const cooldownActive = engineOwned || Date.now() - state.lastRebuildAt < config.rebuildCooldownMs
         const shouldRebuild = config.autoRebuild && (
