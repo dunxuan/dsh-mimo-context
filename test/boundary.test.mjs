@@ -14,7 +14,7 @@ const entries = [
 ]
 
 test('the span ends at the watermark and never covers the tail', () => {
-  const plan = planBoundary(entries, 4, 8000)
+  const plan = planBoundary(entries, 5, 8000)
   assert.deepEqual(plan.shadowedSeqs, [2, 3, 4])
   assert.equal(plan.startSeq, 2)
   assert.equal(plan.endSeq, 4)
@@ -22,7 +22,7 @@ test('the span ends at the watermark and never covers the tail', () => {
 })
 
 test('a system head is never replaced', () => {
-  const plan = planBoundary(entries, 2, 1000)
+  const plan = planBoundary(entries, 3, 1000)
   assert.deepEqual(plan.shadowedSeqs, [2], 'only the non-system node before the watermark')
 })
 
@@ -74,4 +74,12 @@ test('the dump rides on the first node as an extra block', () => {
   assert.equal(out.content[0].text, 'CHECKPOINT')
   assert.equal(out.content[1].text, 'hi')
   assert.equal(withDump(message, ''), message)
+})
+
+test('the watermark node itself is never replaced: coverage is strictly before it', () => {
+  // lastCheckpointSeq is the first RETAINED node; replacing it would drop content
+  // the checkpoint does not contain — the one silent loss this design forbids.
+  const plan = planBoundary(entries, 5, 1000)
+  assert.equal(plan.endSeq, 4, 'seq 5 is the watermark and stays')
+  assert.ok(plan.shadowedSeqs.every(seq => seq < 5))
 })

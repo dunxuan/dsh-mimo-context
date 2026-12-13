@@ -2,6 +2,16 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.12.1
+
+### Fixed
+
+- **覆盖不变量 off-by-one**：`lastCheckpointSeq` 是保留尾的第一个节点，检查点覆盖的是**严格早于**它的内容；规划器原用 `seq <= watermark`，会把该节点一并替换——恰好静默丢一条消息。改为 `seq < watermark`，事务前断言同步改 `>=`，并补回归测试 `the watermark node itself is never replaced`。
+
+### Added
+
+- [`docs/INFINITE-CONTEXT.md`](docs/INFINITE-CONTEXT.md)：MiMo 无限上下文 → DSH 架构模块 → 本插件实现的完整映射，含覆盖不变量的推导、边界插入为何用真事务的源码依据、两位独立评审的结项陈述与验证状态（明确标注端到端未验证）。
+
 ## 0.12.0
 
 ### Added
