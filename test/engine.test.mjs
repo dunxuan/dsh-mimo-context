@@ -146,3 +146,21 @@ test('a dump without a successful writer is never served', () => {
   assert.match(engineCode, /const covered = Number\.isFinite\(meta\.writerCalls\) && meta\.writerCalls > 0/)
   assert.match(engineCode, /const built = covered \? buildRebuildBlocks/)
 })
+
+test('the writer replays the session prefix and its tool schemas', () => {
+  const checkpoint = readFileSync(new URL('../lib/checkpoint.js', import.meta.url), 'utf8')
+  // Prefix-cache reuse needs the same system prompt, tools and message prefix the
+  // request carried; a text-only call without them is a fresh, cache-missing call.
+  assert.match(checkpoint, /session\.requestHeader\?\.\(\)\?\.tools/)
+  assert.match(checkpoint, /\.\.\.\(tools === undefined \? \{\} : \{ tools \}\)/)
+  // A model that ignores the instruction must not kill the checkpoint.
+  assert.match(checkpoint, /block\.type === 'tool-call'/)
+  assert.match(checkpoint, /delete withoutTools\.tools/)
+})
+
+test('subagents follow the per-actor policy instead of being skipped outright', () => {
+  const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.match(index, /isSubagentAgent\(agent\) && \(config\.mainOnly \|\| !config\.perActor\)/)
+  const config = readFileSync(new URL('../lib/config.js', import.meta.url), 'utf8')
+  assert.match(config, /perActor: false/)
+})

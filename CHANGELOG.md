@@ -2,6 +2,13 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.12.0
+
+### Added
+
+- **writer 前缀缓存复用**：direct writer 现在把会话自己的工具表（`session.requestHeader().tools`）连同复现的前缀一起发给模型，使这次调用成为最后一次请求的**真实前缀**，提供商可直接命中前缀缓存；此前不发工具表，等于每次 checkpoint 都是一次冷调用。若模型无视指令仍发起工具调用，自动去掉工具表重试一次（文本 writer 无法执行工具）。
+- **per-actor 分流（`perActor`，默认 false）**：子代理不再一律跳过。开启后每个子代理按自己的 session 作用域维护检查点与边界插入——作用域以 session id 为键，父与子永不混用；`mainOnly: true` 仍可整体关闭。
+
 ## 0.11.1
 
 ### Fixed

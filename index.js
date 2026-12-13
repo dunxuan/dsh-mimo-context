@@ -517,7 +517,10 @@ export function apply(ctx, rawConfig = {}) {
   async function onPreStep(payload, next) {
     const agent = payload?.agent
     if (!agent || !agent.session) return next()
-    if (config.mainOnly && isSubagentAgent(agent)) return next()
+    // Per-actor policy (MiMo compacts each actor): a subagent keeps its own memory
+    // scope unless mainOnly is set. Its session id keys the store, so the two never
+    // share a checkpoint.
+    if (isSubagentAgent(agent) && (config.mainOnly || !config.perActor)) return next()
 
     const session = agent.session
     const state = states.for(session.id)
