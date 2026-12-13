@@ -1,6 +1,6 @@
 {
   "name": "dsh-mimo-context",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "MiMo Code-style infinite context for DeepSeek Harness: threshold checkpoints, watermark writer, MiMo rebuild-context dump, session/project/global memory, and ordinary-compaction fallback.",
   "type": "module",
   "main": "index.js",

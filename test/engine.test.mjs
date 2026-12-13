@@ -59,14 +59,15 @@ test('the engine overrides the documented sole hook and inherits the rest', () =
   }
 })
 
-test('every failure path falls back to the inherited summarizer', () => {
-  // One exit: the try can only reach the inherited call by falling through, and
-  // the catch swallows the error instead of rethrowing, so no memory read can
-  // block a compaction.
-  const fallbacks = [...engineCode.matchAll(/return super\.summarize\(input, agent, signal\)/g)].length
-  assert.equal(fallbacks, 1, 'a single shared exit keeps every path falling back')
-  assert.match(engineCode, /catch \(error\) \{[\s\S]*?logger\?\.warn\?\.\([\s\S]*?\}\s*return super\.summarize/)
+test('every failure path falls back to the backend summarizer', () => {
+  // One implementation serves the mounted engine and the zero-touch install, and
+  // it has exactly one exit: the `original` summarizer bound by the caller.
+  assert.match(engineCode, /export function createRebuildSummarizer\(deps\)/)
+  assert.equal([...engineCode.matchAll(/return original\(input, agent, signal\)/g)].length, 1)
+  assert.match(engineCode, /catch \(error\) \{[\s\S]*?logger\?\.warn\?\.\(/)
   assert.equal(/throw error/.test(engineCode), false, 'a memory failure must never propagate out of summarize()')
+  // The class must delegate, so the two entry points cannot drift apart.
+  assert.match(engineCode, /return this\.rebuildSummarizer\(input, agent, signal, super\.summarize\.bind\(this\)\)/)
 })
 
 test('the replacement must actually shrink the span', () => {

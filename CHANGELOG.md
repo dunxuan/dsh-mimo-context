@@ -2,6 +2,20 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.9.0
+
+### Changed
+
+- **装完即接管，不改文件、不重启（`hotSwap`，默认开）**：插件在 `agent/created` 与每次 `agent/pre-step` 上，通过 `agentPresets.serviceFor(agent, 'compaction')` 取到本会话真正在用的压缩服务，给这个**活实例**装一个自有属性 `summarize`——宿主的 `regionDependencies()` 每次都重新取 `this.summarize`，所以自有属性立即生效；阈值、保留、标记对、锁、错误分类全部仍是后端自己的。
+- **可逆**：装过的实例记在集合里，插件卸载时 `uninstallEngine()` 把方法还原；`hotSwap: false` 可关闭。
+- **幂等且防双包**：`WeakSet` 在同步块内加锁，`verifyEngine()` 用 wrapper 自带的 symbol 验证「装的是不是当前这一个」，HMR 换掉实例后下一次 pre-step 自动重装。
+- **存量 agent 也覆盖**：`apply()` 结束时对 `ctx.agents.list()` 全量装一遍，避免插件中途启用时第一步先走一次有损摘要。
+- 引擎的逻辑抽成 `createRebuildSummarizer()`，挂载式（`./engine`）与热装式共用一份实现，两条路不会漂移。
+
+### Why not YAML
+
+结构化编辑 YAML 在技术上可行，但**不再需要**：热装让「改文件」这一步消失。`/mimo-engine` 保留为显式管理入口（legacy 预设目录可直接改；声明式预设会给 override 模板），不再是使用前提。
+
 ## 0.8.0
 
 ### Added

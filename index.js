@@ -139,6 +139,37 @@ export function apply(ctx, rawConfig = {}) {
       return false
     }
   }
+  /** Instances this plugin patched, so disabling it puts the backend back. */
+  const patchedServices = new Set()
+  const rebuildSummarizer = createRebuildSummarizer({ store, config, meter: ctx.get('tokenMeter'), logger })
+
+  /**
+   * Give this agent's live compaction service the MiMo summarizer, once.
+   * The service may live in the preset's isolated realm, so it is read through
+   * the preset registry rather than the root context. Re-checked on every step
+   * because HMR can replace the instance under a running agent.
+   * @param agent - agent whose composed preset owns the service.
+   * @returns whether the service currently carries the MiMo summarizer.
+   */
+  function ensureEngineOnAgent(agent) {
+    if (!config.hotSwap || agent === undefined || agent === null) return false
+    try {
+      const service = ctx.get('agentPresets')?.serviceFor?.(agent, 'compaction')
+      if (service === undefined || service === null) return false
+      if (verifyEngine(service)) return true
+      if (hasEngine(service)) return false
+      const installed = installEngine(service, rebuildSummarizer)
+      if (installed) patchedServices.add(service)
+      if (installed) {
+        logger.info('dsh-mimo-context: installed the rebuild summarizer on this session\'s compaction service')
+        return verifyEngine(service)
+      }
+      return false
+    } catch (error) {
+      logger.debug?.(`dsh-mimo-context: compaction service not swappable: ${String(error && error.message || error)}`)
+      return false
+    }
+  }
   const runtime = { ctx, config, store, states, windowCache, logger, ensureCwd, getWindow, routeKey, trace }
 
   function scopeFor(cwd, session) {
@@ -169,7 +200,7 @@ export function apply(ctx, rawConfig = {}) {
     }
   }
 
-  ctx.on('agent/created', onAgentCreated)
+  ctx.on('agent/created', (payload) => { onAgentCreated(payload); ensureEngineOnAgent(payload?.agent); return undefined })
 
   registerTools(runtime)
   registerCommands(runtime)
@@ -624,6 +655,14 @@ export function apply(ctx, rawConfig = {}) {
 
   ctx.on('agent/pre-step', onPreStep)
   ctx.on('agent/request-error', onRequestError, { prepend: true })
+  // An agent created before this plugin loaded would otherwise run one lossy
+  // summary first: agent/created already fired for it.
+  try {
+    for (const agent of ctx.agents.list()) ensureEngineOnAgent(agent)
+  } catch (error) {
+    logger.debug?.(`dsh-mimo-context: could not inspect existing agents: ${String(error && error.message || error)}`)
+  }
+
   logger.info('dsh-mimo-context: mounted (MiMo checkpoints + rebuild dump + memory)')
   // Discoverability without surprise: the engine can only take over from inside a
   // preset's compaction realm, so tell the user the switch exists instead of
@@ -635,6 +674,13 @@ export function apply(ctx, rawConfig = {}) {
       logger.info('dsh-mimo-context: the MiMo compaction backend is available but not mounted; run /mimo-engine enable to let it own the window (and /mimo-engine verify to check readiness)')
     }
   } catch {}
+
+  ctx.effect?.(() => () => {
+    for (const service of patchedServices) {
+      try { uninstallEngine(service) } catch {}
+    }
+    patchedServices.clear()
+  }, 'dsh-mimo-context: hot swap')
 
   if (debugEnabled) {
     try {
