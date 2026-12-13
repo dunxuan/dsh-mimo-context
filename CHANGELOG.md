@@ -2,6 +2,16 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.11.1
+
+### Fixed
+
+- **事务前自查取代官方的 `assertStable`**：dump 在事务外生成，进入 `compaction/start` 前比对一次 surface 快照，跨度变了就整条放弃——不把「为旧表层准备的摘要」提交到新表层。
+- **覆盖度前置断言**：`plan.endSeq > watermark` 直接放弃（规划器本已保证，这里是显式不变量）。
+- **闭合失败不再静默**：`compaction/end` 写入失败时同 turn 重试一次，仍失败则抛出并把未配对 `start` 的后果记进日志——不吞成一次成功。
+- **陈旧括号自愈**：`healStaleBoundary()` 只关闭**本插件自己开的**（`compactionId` 以 `mimo-` 开头）且不属于当前 turn 的未配对 `start`。官方语义里只有新的 `session/end-seed` 能清锁，一次崩溃本会永久禁用该会话的压缩，这条路径把它收回来。
+- `compaction/end` 的 `error` 改用 `errorChain()`（保留 cause 链），与官方补偿路径一致。
+
 ## 0.11.0
 
 ### Changed

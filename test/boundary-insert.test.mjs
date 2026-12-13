@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { insertBoundary } from '../lib/boundary-insert.js'
+import { healStaleBoundary, insertBoundary } from '../lib/boundary-insert.js'
 
 function fakeSession() {
   const appended = []
@@ -84,4 +84,31 @@ test('nothing is written without an open turn or usable blocks', () => {
   const unbalanced = fakeSession()
   insertBoundary({ ...deps(unbalanced), balanced: () => false })
   assert.equal(unbalanced.appended.length, 0)
+})
+test('a span past the watermark is refused', () => {
+  const session = fakeSession()
+  insertBoundary({ ...deps(session), watermark: 12 })
+  assert.equal(session.appended.length, 0, 'coverage is by construction, not by hope')
+})
+
+test('a surface that moved while the dump was built is refused', () => {
+  const session = fakeSession()
+  insertBoundary({ ...deps(session), surfaceSnapshot: [10, 15, 20], readSurface: () => [10, 15, 20, 25] })
+  assert.equal(session.appended.length, 0)
+})
+
+test('a stale bracket of ours is closed, a foreign one is not', () => {
+  const session = fakeSession()
+  const ours = { type: 'compaction/start', data: { compactionId: 'mimo-abc', turn: 3 } }
+  assert.equal(healStaleBoundary({ session, events: [ours], turn: 9 }), true)
+  assert.deepEqual(session.appended.map(entry => entry.type), ['compaction/end'])
+  assert.match(session.appended[0].data.error, /stale/)
+
+  const foreignSession = fakeSession()
+  const foreign = { type: 'compaction/start', data: { compactionId: 'other-abc', turn: 3 } }
+  assert.equal(healStaleBoundary({ session: foreignSession, events: [foreign], turn: 9 }), false)
+  assert.equal(foreignSession.appended.length, 0)
+
+  const currentSession = fakeSession()
+  assert.equal(healStaleBoundary({ session: currentSession, events: [ours], turn: 3 }), false, 'the current turn still owns it')
 })

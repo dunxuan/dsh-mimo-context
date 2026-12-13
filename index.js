@@ -19,7 +19,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage, errorChain } from '@deepseek-ai/dsh-llm'
 import {
   normalizeConfig,
   resolveCheckpointLadder,
@@ -238,7 +238,11 @@ export function apply(ctx, rawConfig = {}) {
       // earlier lifecycle is already ignored by the host.
       const from = Math.max(0, (session.seq ?? 0) - 2000)
       const events = typeof session.readEvents === 'function' ? await session.readEvents(from) : []
-      if (hasOpenCompaction(events)) return false
+      if (hasOpenCompaction(events)) {
+        // Only our own, no-longer-current brackets: another backend's is not ours to close.
+        healStaleBoundary({ session, events, turn, logger })
+        return false
+      }
       const meta = store.meta(scope)
       if (meta.lastCheckpointSeq === undefined || meta.lastCheckpointSeq === null) return false
       const priced = measure(ctx, session).nodes ?? []
@@ -261,14 +265,19 @@ export function apply(ctx, rawConfig = {}) {
       // has to be smaller than what it replaces.
       const dumpTokens = estimateTokens(built.text ?? '')
       if (dumpTokens >= plan.shadowedTokens) return false
+      const surfaceSnapshot = [...(session.surface?.nodes ?? [])]
       const result = insertBoundary({
         session,
         plan,
+        watermark: meta.lastCheckpointSeq,
+        surfaceSnapshot,
+        readSurface: () => [...(session.surface?.nodes ?? [])],
         blocks: built.blocks,
         turn,
         compactionId: `mimo-${randomUUID()}`,
         createUserMessage,
         compactCheckpointSource,
+        errorChain,
         logger,
         balanced: seq => toolPairingBalancedBefore(session, seq) && toolPairingBalancedAfter(session, seq),
       })
