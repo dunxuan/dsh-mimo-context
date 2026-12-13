@@ -20,6 +20,8 @@
 
 0.7.0 落地了第 1、3、4 条里可离线验证的部分；第 2 条是 0.8 的里程碑，原因见 §5。
 
+> **三方状态**：两位独立评审（elysiver/glm-5.3-flash、opencode-go/mimo-v2.6-flash）各自从一手源码重新推导后，与本文档方向一致；两轮交叉复核后已在「该收缩为记忆层」「0.8 接管 seam」「dump 可作 pressure 产物（有条件）」「必须挂进 compaction 隔离组」四点达成一致，剩余分歧仅工具面 4 vs 5（0.7.0 按 5 落地）。
+
 ---
 
 ## 1. 上游最新源码核对
@@ -59,6 +61,32 @@
 - **最易错的一步**：`compactIfNeeded` 的 fail-open 与 markers 配对。后端一加载就是压缩单点，一次抛错或 `compaction/start`/`end` 未闭合即整会话上下文事故。
 - **该改的是 `engines.dsh`**：0.7.0 保留 `>=0.2.2-rc.1` 合理，但 0.8 后端直接依赖 `compactCheckpointSource`、`toolPairingBalanced*` 等 seam 符号，**必须收紧为 `^0.3.0-rc.1`** 并同步抬 6 个 peer（采纳 glm 意见）。工具面留 5 个合适；`mimo_task_progress` 0.8 移除时要连带清掉 schema 残留。
 - **补充的坑**：记忆按 cwd 键控 + 同 workspace 多会话无锁写。接管后端后压缩进入热路径、触发更频繁，两会话并发写 `checkpoint.md`/`MEMORY.md` 会互相覆盖，**rebuild dump 读到半写文件就产出损坏摘要**——0.8 必须与 seam 一起落地 session 键控 + 单写者锁，否则后端把「写记忆」变成竞态放大器。
+
+### 第二轮：独立调研（两位模型各自从一手源码重新推导，未给选项）
+
+两位评审被要求先读上游 + DSH 包源码、**最后**才看本文档，各自独立给出判断。结论与本文档方向一致，但各自发现了本文档没写的东西：
+
+| 发现 | 出处 | 已核实 |
+|---|---|---|
+| 插件 `lib/compaction.js:48` 手抄了 basic 的默认阈值 `min(W×0.8, W−output−65536)`，`:53` 还有 `W×0.75` 兜底；宿主改参即漂移 | glm2 | ✅ 属实 |
+| 插件 `index.js` 的 `ctx.on('agent/pre-step', onPreStep)` **没有 `prepend`**，抢跑靠阈值而非监听顺序（`docs/MIMO-FIDELITY.md` 里「均 prepend」的说法已过时） | glm2 | ✅ 属实 |
+| 单步同时跨过两条线时，原生先摘要、插件再整体替换，白付一次摘要调用 | glm2 | ✅ 逻辑成立 |
+| 要接管 seam，**必须把插件挂进 preset 的 compaction 隔离组**（`isolate: { compaction: true }`），否则根级 `ctx.compaction` 与组内实例并存，`/compact` 仍走原生、两引擎互抢锁 | mimo2 | ✅ 用户 preset 里确有该 group |
+| 阈值公式应直接 import `dsh-compaction-basic` 的 `resolveConfig` / `resolveCompactSpec`，不要手抄 | mimo2 | ✅ 可离线单测 |
+| 本文档 §4 原写「测量自算」不准确：插件已用 `ctx.tokenMeter.measure`，真正自算的是**阈值公式** | mimo2 | ✅ 已按此修正 §4 |
+| 进程崩在 `compaction/start` 与 `end` 之间会留下未配对 start，`assertCompactionInactive` 把它当全局锁 → 该会话压缩入口持续 busy 直到新的 `session/end-seed` | mimo2 | ✅ 接管后进热路径，风险放大 |
+
+**第二轮交叉复核（两位评审互看对方结论后）**：
+
+| 争点 | 结论 | 依据 |
+|---|---|---|
+| 能否 `import` basic 的 `resolveConfig` / `resolveCompactSpec` | **不能**（实际产物只有 `lib/`，`./src/*` 在 exports 里但源码目录不随 tarball 分发；实测本机 `src/` 存在仅因安装方式特殊） | 以已发布产物为准；替代方案见下 |
+| 替代做法 | **继承 `BasicCompactionEngine`**，`super()` 后直接读 `this.config`（已解析的阈值/保留策略），零手抄、零深导入；`summarize()` 是公开成员可覆盖 | `lib/index.js` 的类成员表 |
+| 根级 `ctx.get('compaction')` 能否读到隔离组里的引擎 | **不能**。官方给的是 `ctx.agentPresets.serviceFor(agent, 'compaction')` | `dsh-agent-preset-registry/src/index.ts:376`、`mount.ts:98`；`docs/subsystems/core.zh.md:645` |
+| 「单步跨双阈值会白付一次摘要」 | **不成立**。原生压完保留的 tail 已低于 rebuild 线，真实代价是**抢占**（有损摘要顶掉重建），不是重复付费 | 评审自查更正 |
+| `W×0.75` 兜底 | 第三处手抄，纳入同源化清单 | `lib/compaction.js:53` |
+
+**一条被驳回的说法**（记录在此以免后续误传）：有评审认为 `compaction/end.error` 在 0.3 已改为 `errorChain(error)` 对象、插件写字符串属于类型漂移。核实：`dsh-compaction/src/types.ts` 中该字段类型就是 `string`，`dsh-llm/error.ts` 的 `errorChain(value): string` 返回的也是字符串。真实差异只是 **cause 链**——`dsh-compaction-basic` 用 `errorChain()` 保留 cause，插件用 `String(e.message)` 会丢。
 
 ### lead（本仓库）
 
@@ -102,10 +130,14 @@
 1. 写入 `compaction/start` → 摘要 → 恰好一次 `compaction/end`；闭合失败留下的未配对 start 是有意的 busy 信号。
 2. 替换消息必须用 `compactCheckpointSource` 携带该次 `CompactionId`，客户端才能识别压缩历史。
 3. 范围两端用 `toolPairingBalancedBefore` / `toolPairingBalancedAfter` 校验，禁止切断 tool call/result 配对。
-4. 测量统一走 `ctx.tokenMeter`，**不再自算**（现状自算与宿主差约 10k token，接管 seam 后会造成阈值漂移）。
+4. 测量统一走 `ctx.tokenMeter`（插件**已经**这么做），真正要改的是**阈值公式**：`lib/compaction.js:48` 手抄了 basic 的 `min(W×0.8, W−output−65536)`，应改为 import `dsh-compaction-basic` 的 `resolveConfig` / `resolveCompactSpec` 并加「逐位一致」单测。
 5. `compactIfNeeded` 必须 try/catch **fail-open**：异常时记日志并返回 `null`，让宿主保持原状——后端是压缩单点，一次抛错就是整会话上下文事故。
 
-**dump ≠ compaction**：seam 要求「压缩后像摘要一直存在那样继续」。所以 rebuild 只能映射到 `compactRegion` 或留在 seam 外做手动命令，**不能拿它响应 pressure**，否则 UI 的压缩标识和回放语义会说谎。
+**dump 能不能响应 pressure？** 本文档初稿说「不能」，第二轮评审提出反对并说服了我：
+
+- seam 的类型只要求 `summary: ContentBlock[]` 与诚实的 `shadowedSeqs`，**没有禁止 dump 作为内容**；rebuild-first 本来就是 MiMo 的 pressure 策略。
+- 所以 **dump 可以作为 pressure 产物**，但有三个条件：① `shadowedSeqs` / `shadowedRange` 必须如实反映被遮蔽的真实范围；② 替换消息仍用 `compactCheckpointSource` 携带 `CompactionId`；③ 面向用户的文案不能说成「摘要」——它是「重建」，UI 语义要能区分。
+- 仍然成立的那半句：**不要用 dump 去伪装成一次「摘要压缩」**（例如把 dump 塞进 `compaction/summary` 却声称是模型摘要）。
 
 ---
 
@@ -119,6 +151,23 @@
 4. **上游还在动**：`compaction.ts` 在 v0.1.16 之后改了 385 行，seam 的语义锚点应以上游下一次稳定为准。
 
 因此 0.7.0 只做**不需要 live 验证**的部分；0.8 的验收标准写死为：组合级 e2e（pressure 触发 + `/compact` + overflow 三条路径）+ 与 `dsh-compaction-basic` 的 A/B 对比（token 曲线、摘要质量、失败率）。
+
+---
+
+## 5.5 三方商定的实施路径（0.8）
+
+按风险从低到高，每一步都写清验证方式。**顺序是评审互相修正后的结果**：原先把「删自算触发线」放第一步，被指出在接管前删除会让 pressure 直接落到有损摘要、过渡期失去 rebuild-first，故后移到接管同批。
+
+| 步 | 做什么 | 验证 |
+|---|---|---|
+| 0 | **可见性验证**：确认 `ctx.agentPresets.serviceFor(agent, 'compaction')` 能拿到隔离组内的引擎实例（3 行探针，写临时命令） | 真实组合，一次性 |
+| 1 | **同源化阈值**：继承 `BasicCompactionEngine` 后读 `this.config`，替换 `lib/compaction.js:48`（`min(W×0.8, W−output−65536`）、`:53`（`W×0.75`）两处手抄；补「逐位一致」单测 | 离线单测 |
+| 2 | **补失败语义**：`String(e.message)` 改为 `errorChain(e)`（`dsh-llm/error.ts:178`，返回 string 但保留 cause 链）；失败补偿路径补 pruner 与 `compaction/summary-error` waterfall | 离线单测 + 注入异常 |
+| 3 | **接管 seam**：`class MimoCompactionEngine extends BasicCompactionEngine`，覆盖 `compactIfNeeded`（rebuild-first）/ `compactNow`（MiMo 摘要）/ `compactRegion`（显式 dump），整函数 fail-open 返回 `null`；**挂进 preset 的 `isolate: { compaction: true }` 组顶替 basic** | 组合级 e2e：pressure、`/compact`、overflow 重试、模型切换四路径 + 与 basic 的 A/B |
+| 4 | **撤 pre-step 决策**：接管生效后，`index.js` 的 `onPreStep` 只留 `fireCheckpoints`（阶梯仍是纯函数，补单测），撤掉 rebuild 决策与 prepend 的 `request-error` | 离线单测 + 组合回归 |
+| 5 | **记忆并发安全**：`checkpoint.md`/`MEMORY.md` 写盘改 session 键控 + 单写者锁 | 两会话并发写测试 |
+
+阻塞项（不满足不进 3）：第 0 步可见性、第 5 步并发锁。理由：崩溃遗留的未配对 `compaction/start` 会被 `assertCompactionInactive` 当作全局锁，接管后压缩进热路径，一次崩溃即该会话所有压缩入口持续 busy。
 
 ---
 
