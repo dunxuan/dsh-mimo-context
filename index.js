@@ -122,6 +122,23 @@ export function apply(ctx, rawConfig = {}) {
     } catch {}
   }
 
+  /**
+   * Whether this agent's `compaction` service is this plugin's own backend.
+   * Read through the preset registry because a preset may isolate the service
+   * into an entry-local realm, where a root `ctx.get('compaction')` sees nothing.
+   * @param agent - agent whose composed preset is queried.
+   * @returns true when the MiMo engine already owns the window.
+   */
+  function engineOwnsWindow(agent) {
+    if (agent === undefined || agent === null) return false
+    try {
+      const registry = ctx.get('agentPresets')
+      const service = registry?.serviceFor?.(agent, 'compaction')
+      return service !== undefined && service !== null && service.constructor?.name === 'MimoCompactionEngine'
+    } catch {
+      return false
+    }
+  }
   const runtime = { ctx, config, store, states, windowCache, logger, ensureCwd, getWindow, routeKey, trace }
 
   function scopeFor(cwd, session) {
@@ -430,7 +447,8 @@ export function apply(ctx, rawConfig = {}) {
         // With `engine: true` the seam's engine owns the window and this plugin
         // only writes memory. Two surfaces replacing one window would race for the
         // same compaction lock, so the decision moves there entirely.
-        const cooldownActive = config.engine || Date.now() - state.lastRebuildAt < config.rebuildCooldownMs
+        const engineOwned = config.engine || engineOwnsWindow(agent)
+        const cooldownActive = engineOwned || Date.now() - state.lastRebuildAt < config.rebuildCooldownMs
         const shouldRebuild = config.autoRebuild && (
           state.pendingRebuild ||
           (measurement.totalTokens >= window.rebuildAt && !cooldownActive)
@@ -560,7 +578,7 @@ export function apply(ctx, rawConfig = {}) {
 
   async function onRequestError(payload, next) {
     // The seam engine handles provider overflow once it is mounted.
-    if (config.engine) return next()
+    if (config.engine || engineOwnsWindow(payload?.agent)) return next()
     const { agent, failure, signal } = payload ?? {}
     if (!config.overflowRebuild || failure?.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal?.aborted) return next()
     if (!agent || !agent.session) return next()

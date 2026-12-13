@@ -143,6 +143,22 @@ DSH 原生 compaction 触发 `N = floor(min(0.8W, W − O − 65536))`，本插�
 
 `storage.layout: workspace` 可恢复旧版单目录布局；首次使用新布局时会把旧 `workspaces/<hash>` 数据复制到 session/project 目录。
 
+## 装完就能用（自 0.8.0）
+
+**默认零配置**：装上就按 0.7.0 的行为工作——记忆层 + 检查点 + 重建内容，窗口仍由宿主自己的压缩后端管。不需要改任何 YAML。
+
+**想要完整的 MiMo 无限上下文**（接管 `ctx.compaction`，用检查点重建替代有损摘要），执行一条命令：
+
+```
+/mimo-engine enable
+```
+
+它做三件事：找到 `$DSH_HOME/.agent-presets/*/agent.cordis.yml` 里挂 `@deepseek-ai/dsh-compaction-basic` 的那一行，把包名换成 `dsh-mimo-context/engine`，并把原文件备份成 `agent.cordis.yml.bak-engine-<时间戳>`。重启 DSH 生效。撤销用 `/mimo-engine disable`，`/mimo-engine status` 看当前状态。
+
+为什么要改那行而不是自动生效：DSH 的 preset 可以把 `compaction` 隔离进自己的 realm（`isolate: { compaction: true }`），装进 profile 的包够不到那个 realm，只有 preset 里提供该服务的那一行改了包名才换得掉。这行改动由命令代劳，不需要手写。
+
+接管之后，主插件会**自动让位**：它通过 `agentPresets.serviceFor(agent, 'compaction')` 认出当前实例是自己的引擎，于是不再在 `agent/pre-step` 决定 rebuild、也不再抢 `agent/request-error`——避免两个 surface 抢同一把压缩锁。
+
 ## 工具
 
 | 工具 | 作用 |

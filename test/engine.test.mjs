@@ -102,6 +102,11 @@ test('the engine refuses a too-large dump before the host guard can fail it', ()
 test('the plugin stands down when the engine owns the window', () => {
   const indexPath = new URL('../index.js', import.meta.url)
   const source = readFileSync(indexPath, 'utf8')
-  assert.match(source, /config\.engine \|\| Date\.now\(\) - state\.lastRebuildAt/)
-  assert.match(source, /if \(config\.engine\) return next\(\)/)
+  // No configuration needed: the plugin asks the preset registry whether the
+  // mounted `compaction` service is this package's engine.
+  assert.match(source, /function engineOwnsWindow\(agent\)/)
+  assert.match(source, /serviceFor\?\.\(agent, 'compaction'\)/)
+  assert.match(source, /const engineOwned = config\.engine \|\| engineOwnsWindow\(agent\)/)
+  assert.match(source, /const cooldownActive = engineOwned \|\| Date\.now\(\) - state\.lastRebuildAt/)
+  assert.match(source, /if \(config\.engine \|\| engineOwnsWindow\(payload\?\.agent\)\) return next\(\)/)
 })

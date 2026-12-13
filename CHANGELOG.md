@@ -14,19 +14,11 @@
 
 ### Deployment
 
-引擎必须挂进 preset 的压缩隔离组顶替 `compaction-basic`，否则是死代码：
+**默认零配置**：安装即按 0.7.0 的行为工作（记忆层 + 检查点 + 重建内容），窗口仍归宿主的压缩后端，不需要改任何 YAML。
 
-```yaml
-- id: compaction
-  name: cordis:group
-  group: true
-  isolate: { compaction: true, toolResultPruner: true }
-  config:
-    - id: compaction-basic
-      name: 'dsh-mimo-context/engine'   # 原为 @deepseek-ai/dsh-compaction-basic
-```
+要让本包的引擎接管 `ctx.compaction`（完整 MiMo 无限上下文），执行 `/mimo-engine enable`：它把各 preset 里 `@deepseek-ai/dsh-compaction-basic` 那一行换成 `dsh-mimo-context/engine`，原文件备份为 `.bak-engine-<stamp>`；`/mimo-engine disable` 撤销，`/mimo-engine status` 查看。
 
-同时在 MiMo 主插件行设 `engine: true`。
+接管后主插件自动让位（通过 `agentPresets.serviceFor(agent, 'compaction')` 识别自己的引擎），不再决策 rebuild、不再抢 `agent/request-error`。
 
 ## 0.7.0
 
