@@ -51,9 +51,14 @@
 - `engines.dsh: ^0.3.0-rc.1`，并同步抬 peer。
 - 风险：rc 期 seam 契约变动；后端成为压缩单点 → `compactIfNeeded` 必须 fail-open。
 
-### mimo（linuxdo-hub/mimo-v2.6-flash）
+### mimo（opencode-go/mimo-v2.6-flash）
 
-评审仍在进行中；其结论并入 0.8 的迁移清单，不影响 0.7.0 已落地的四项（这四项与 glm 意见一致）。
+> 首次派发走 `linuxdo-hub/mimo-v2.6-flash`，该路由上的评审跑了 50 分钟无输出、会话停在无 assistant 消息的状态，已终止并改用 `opencode-go/mimo-v2.6-flash` 重跑。
+
+- **同意 A**：记忆层 + compaction 后端是正确的分层，不需要替代方案。它独立复核了 §1 的论证（上游把扩展点挂进压缩路径内部，而 `lib/compaction.js` 自认镜像 `compaction-basic@0.2.2` 事务逻辑）。
+- **最易错的一步**：`compactIfNeeded` 的 fail-open 与 markers 配对。后端一加载就是压缩单点，一次抛错或 `compaction/start`/`end` 未闭合即整会话上下文事故。
+- **该改的是 `engines.dsh`**：0.7.0 保留 `>=0.2.2-rc.1` 合理，但 0.8 后端直接依赖 `compactCheckpointSource`、`toolPairingBalanced*` 等 seam 符号，**必须收紧为 `^0.3.0-rc.1`** 并同步抬 6 个 peer（采纳 glm 意见）。工具面留 5 个合适；`mimo_task_progress` 0.8 移除时要连带清掉 schema 残留。
+- **补充的坑**：记忆按 cwd 键控 + 同 workspace 多会话无锁写。接管后端后压缩进入热路径、触发更频繁，两会话并发写 `checkpoint.md`/`MEMORY.md` 会互相覆盖，**rebuild dump 读到半写文件就产出损坏摘要**——0.8 必须与 seam 一起落地 session 键控 + 单写者锁，否则后端把「写记忆」变成竞态放大器。
 
 ### lead（本仓库）
 
@@ -64,7 +69,7 @@
 | 议题 | glm | lead | 0.7.0 采用 |
 |---|---|---|---|
 | `engines.dsh` | `^0.3.0-rc.1`（只留 0.3+） | `>=0.2.2-rc.1 <0.4.0-0`（保留 0.2.2 兼容） | lead：0.7.0 尚未上 seam，砍掉 0.2 支持没有收益；0.8 上后端时再收紧 |
-| 工具面 | 4 个 | 5 个（保留 `mimo_context_status` 便于诊断） | lead：诊断工具的价值高于 1 个 schema 的成本 |
+| 工具面 | 4 个 | 5 个（保留 `mimo_context_status` 便于诊断） | lead：诊断工具的价值高于 1 个 schema 的成本（mimo 亦认可 5 个） |
 | `mimo_checkpoint` 等 | 下沉命令 | 下沉命令 + `exposeAdminTools` 开关 | lead：给依赖旧工具面的用户留逃生门 |
 
 ---
@@ -138,6 +143,6 @@
 | 未启用 timeline 的部署失去任务进度记录 | `taskProgress` 默认关 | 设 `taskProgress: true` 恢复 |
 | 抢跑竞态仍在（0.7.0 未上 seam） | 原生压缩触发线调整 | 已知限制；0.8 用 seam 消除，期间 `fallbackCompaction` 保持兜底 |
 | 记忆按 cwd 键控，换 workspace/worktree 后断档 | 切目录 | 待办：改为 session 键控 + 显式迁移命令 |
-| 同 workspace 多会话并发写 checkpoint/MEMORY.md 无锁 | 并发 | 待办：单写者锁 |
+| 同 workspace 多会话并发写 checkpoint/MEMORY.md 无锁 | 并发；**接管后端后压缩进热路径，触发更频繁** | **0.8 阻塞项**：与 seam 一起落地 session 键控 + 单写者锁，否则 rebuild dump 可能读到半写文件产出损坏摘要 |
 
 回滚：0.7.0 未改动压缩控制流，降级到 0.6.2 不会丢失任何已写入的记忆文件；仅工具面与版本声明变化。

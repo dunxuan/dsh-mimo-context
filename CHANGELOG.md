@@ -14,7 +14,7 @@
 
 ### Added
 
-- [`docs/SEAM-MIGRATION.md`](docs/SEAM-MIGRATION.md)：MiMo Code 无限上下文移植到 DSH 0.3 的意见书——上游 v0.1.16→main 源码核对、三方评审、职责边界、`dsh-compaction` 后端 seam 的契约映射与 0.8 验收标准。
+- [`docs/SEAM-MIGRATION.md`](docs/SEAM-MIGRATION.md)：MiMo Code 无限上下文移植到 DSH 0.3 的意见书——上游 v0.1.16→main 源码核对、三方评审、职责边界、`dsh-compaction` 后端 seam 的契约映射与 0.8 验收标准。三方评审由 elysiver/glm-5.3-flash 与 opencode-go/mimo-v2.6-flash 两位独立模型给出（后者一并指出：接管后端后并发写记忆会成为竞态放大器，须与 seam 同批落地 session 键控 + 单写者锁）。
 - 测试 12 → 14 条：默认工具面、`engines.dsh` 三段式上限。
 
 ## 0.6.2
