@@ -2,6 +2,13 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.12.2
+
+### Added
+
+- `test/e2e-sim.test.mjs`：**离线端到端模拟**——真实 `Store`（临时目录）+ 真实规划器 + 真实事务，对着记录 append 的假 Session 跑完整边界路径，断言 `surfaceOp replace(1,3)`、dump 落在替换节点、尾部未被动、且区间不含 watermark 节点。这是「不重启能证明的最大范围」。
+- [`docs/LOCAL-TESTING.md`](docs/LOCAL-TESTING.md)：两层验证指南（离线 / 重启后真实会话）、四个观测量的判读表、故障对照表与两行回滚。
+
 ## 0.12.1
 
 ### Fixed
