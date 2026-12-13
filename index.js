@@ -16,6 +16,7 @@
 //     distill opt-in intervals.
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -224,7 +225,7 @@ export function apply(ctx, rawConfig = {}) {
    * @param signal - turn cancellation.
    * @returns whether a boundary was inserted.
    */
-  async function insertBoundaryIfDue(agent, scope, window, pressure, signal) {
+  async function insertBoundaryIfDue(agent, scope, window, pressure, signal, turn) {
     if (!config.boundary) return false
     const session = agent?.session
     if (session === undefined || session === null) return false
@@ -262,13 +263,16 @@ export function apply(ctx, rawConfig = {}) {
       if (dumpTokens >= plan.shadowedTokens) return false
       const result = insertBoundary({
         session,
-        meter: ctx.get('tokenMeter'),
         plan,
-        dump: built.text,
+        blocks: built.blocks,
+        turn,
+        compactionId: `mimo-${randomUUID()}`,
+        createUserMessage,
+        compactCheckpointSource,
         logger,
         balanced: seq => toolPairingBalancedBefore(session, seq) && toolPairingBalancedAfter(session, seq),
       })
-      if (result.rewritten === 0) return false
+      if (!result.committed) return false
       store.setMeta(scope, {
         boundaryInserts: (meta.boundaryInserts ?? 0) + 1,
         lastBoundaryAt: nowIso(),
@@ -554,7 +558,7 @@ export function apply(ctx, rawConfig = {}) {
         // only writes memory. Two surfaces replacing one window would race for the
         // same compaction lock, so the decision moves there entirely.
         if (!engineOwnsWindow(agent) && !config.engine) {
-          if (await insertBoundaryIfDue(agent, scope, window, measurement.totalTokens, payload.signal)) {
+          if (await insertBoundaryIfDue(agent, scope, window, measurement.totalTokens, payload.signal, payload.turn)) {
             return next()
           }
         }

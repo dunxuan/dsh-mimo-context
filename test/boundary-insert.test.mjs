@@ -1,82 +1,87 @@
-// Boundary insertion against a fake session: pricing pair, no node removal,
-// tool structure preserved, and a balanced-span refusal.
+// Boundary insertion writes a real compaction transaction.
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { insertBoundary } from '../lib/boundary-insert.js'
 
-/** Minimal stand-in for a DSH Session: append-only log plus a message projection. */
-function fakeSession(messages) {
+function fakeSession() {
   const appended = []
-  let seq = messages.length
-  const events = new Map(messages.map((entry, index) => [index, { type: entry.type, data: { message: entry.message } }]))
+  let seq = 0
   return {
     appended,
-    events,
-    seq,
-    surface: { nodes: messages.map((_, index) => index) },
-    eventAt: position => events.get(position),
-    deriveEventMessage: event => event?.data?.message,
     append(type, data, options) {
-      appended.push({ type, data, options })
+      appended.push({ type, data, options, seq })
       return { seq: seq++ }
     },
   }
 }
 
-const messages = [
-  { type: 'user/message', message: { role: 'user', content: [{ type: 'text', text: 'x'.repeat(400) }] } },
-  { type: 'assistant/message', message: { role: 'assistant', content: [
-    { type: 'text', text: 'y'.repeat(400) },
-    { type: 'tool_use', id: 'call-1', name: 'read', input: { file: 'a' } },
-  ] } },
-  { type: 'tool/result', message: { role: 'tool', content: [{ type: 'tool_result', toolCallId: 'call-1', content: 'z'.repeat(400) }] } },
-]
+const deps = session => ({
+  session,
+  plan: { startSeq: 10, endSeq: 20, shadowedSeqs: [10, 15, 20], shadowedTokens: 5000 },
+  blocks: [{ type: 'text', text: 'CHECKPOINT' }],
+  turn: 7,
+  compactionId: 'cid-1',
+  createUserMessage: ({ content, source }) => ({ role: 'user', content, source }),
+  compactCheckpointSource: id => ({ kind: 'compact-checkpoint', compactionId: id }),
+  balanced: () => true,
+})
 
-test('each rewritten node is priced then replaced in place', () => {
-  const session = fakeSession(messages)
-  const result = insertBoundary({
-    session,
-    meter: { estimateMessage: () => 100 },
-    plan: { shadowedSeqs: [0, 1], shadowedTokens: 200 },
-    dump: 'CHECKPOINT',
-  })
-  assert.equal(result.rewritten, 2)
-  assert.equal(result.placedDump, true)
-  // Pairs: prune then replace, per node, and no node is removed.
+test('the transaction is start, summary, replacement, end', () => {
+  const session = fakeSession()
+  const result = insertBoundary(deps(session))
+  assert.equal(result.committed, true)
   assert.deepEqual(session.appended.map(entry => entry.type), [
-    'compaction/prune', 'user/message',
-    'compaction/prune', 'assistant/message',
+    'compaction/start', 'compaction/summary', 'user/message', 'compaction/end',
   ])
-  for (const entry of session.appended.filter(item => item.type !== 'compaction/prune')) {
-    assert.equal(entry.options.surfaceOp.op, 'replace')
-    assert.equal(entry.options.surfaceOp.startSeq, entry.options.surfaceOp.endSeq, 'in-place, 1:1')
+})
+
+test('the summary carries the shadowed span and marks itself as a template', () => {
+  const session = fakeSession()
+  insertBoundary(deps(session))
+  const summary = session.appended.find(entry => entry.type === 'compaction/summary')
+  assert.deepEqual(summary.data.shadowedRange, { start: 10, end: 20 })
+  assert.deepEqual(summary.data.shadowedSeqs, [10, 15, 20])
+  assert.equal(summary.data.shadowedTokenCount, 5000)
+  assert.equal(summary.data.provider, 'mimo')
+  // No model call produced this summary, so the seam must not see a marked call.
+  assert.equal('llmStreamCall' in summary.data, false)
+})
+
+test('the replacement is correlated through the checkpoint source', () => {
+  const session = fakeSession()
+  insertBoundary(deps(session))
+  const replacement = session.appended.find(entry => entry.type === 'user/message')
+  assert.deepEqual(replacement.data.message.source, { kind: 'compact-checkpoint', compactionId: 'cid-1' })
+  assert.deepEqual(replacement.options.surfaceOp, { op: 'replace', startSeq: 10, endSeq: 20 })
+})
+
+test('the bracket closes even when the commit throws', () => {
+  const session = fakeSession()
+  const broken = {
+    appended: session.appended,
+    append(type, data, options) {
+      if (type === 'user/message') throw new Error('surface rejected')
+      return session.append(type, data, options)
+    },
   }
-  assert.deepEqual(session.appended[0].data.shadowedSeqs, [0])
+  const result = insertBoundary(deps(broken))
+  assert.equal(result.committed, false)
+  assert.deepEqual(session.appended.map(entry => entry.type), [
+    'compaction/start', 'compaction/summary', 'compaction/end',
+  ])
+  assert.match(session.appended[2].data.error, /surface rejected/)
 })
 
-test('the dump lands exactly once', () => {
-  const session = fakeSession(messages)
-  insertBoundary({ session, meter: { estimateMessage: () => 100 }, plan: { shadowedSeqs: [0, 1] }, dump: 'CHECKPOINT' })
-  const replaced = session.appended.filter(entry => entry.type === 'user/message' || entry.type === 'assistant/message')
-  assert.equal(replaced[0].data.message.content[0].text, 'CHECKPOINT')
-  assert.notEqual(replaced[1].data.message.content[0].text, 'CHECKPOINT')
-})
-
-test('tool blocks survive the rewrite', () => {
-  const session = fakeSession(messages)
-  insertBoundary({ session, meter: { estimateMessage: () => 100 }, plan: { shadowedSeqs: [1] }, dump: null })
-  const assistant = session.appended.find(entry => entry.type === 'assistant/message')
-  assert.equal(assistant.data.message.content.some(block => block.type === 'tool_use'), true)
-})
-
-test('an unbalanced span refuses to rewrite', () => {
-  const session = fakeSession(messages)
-  // The fake has no toolPairing implementation available here, so the real
-  // guard is exercised through the imported module in integration; this asserts
-  // the loop still tolerates a plan with no nodes.
-  const result = insertBoundary({ session, meter: { estimateMessage: () => 100 }, plan: { shadowedSeqs: [] }, dump: 'X' })
-  assert.equal(result.rewritten, 0)
-  assert.equal(session.appended.length, 0)
+test('nothing is written without an open turn or usable blocks', () => {
+  const noTurn = fakeSession()
+  insertBoundary({ ...deps(noTurn), turn: undefined })
+  assert.equal(noTurn.appended.length, 0)
+  const noBlocks = fakeSession()
+  insertBoundary({ ...deps(noBlocks), blocks: [] })
+  assert.equal(noBlocks.appended.length, 0)
+  const unbalanced = fakeSession()
+  insertBoundary({ ...deps(unbalanced), balanced: () => false })
+  assert.equal(unbalanced.appended.length, 0)
 })

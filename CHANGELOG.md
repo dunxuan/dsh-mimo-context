@@ -2,6 +2,19 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.11.0
+
+### Changed
+
+- **边界插入改为真正的压缩事务**（此前用 pruner 同构的两件套）。理由来自源码对照：`compaction/summary` 是 `shadowedRange` / `shadowedSeqs` 的唯一载体，客户端靠 `compactCheckpointSource` 关联——只做影子定价不做事务，表层会「无声变短」，回放断账。
+- **锁窗口是微秒级，不是秒级**：官方后端在 `compaction/start` 与 `end` 之间 `await` 一次模型调用；本实现的所有 append 都是同步的，dump 在进入事务前就已生成。因此「崩溃留下未配对 start」的概率从「一次 LLM 调用的时长」降到「几条同步 append」，这是选择事务语义的安全前提。
+- **任何失败路径都闭合括号**：commit 抛错时在 `catch` 里补写 `compaction/end`（带 `error`），不再可能留下悬挂的 start。
+- 事务要求开放 turn 编号（`turn`），拿不到就整条跳过——符合 seam 对自动事务的规则（编号事务必须被开放 turn 包住）。
+
+### Fixed
+
+- 移除了 0.10.0 中「逐节点原地收缩」的实现与其测试，改由事务一次性替换整段区间。
+
 ## 0.10.0
 
 ### Added
