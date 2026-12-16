@@ -36,6 +36,12 @@ import { registerCommands } from './lib/commands.js'
 import { buildMemoryInstructions } from './lib/prompts.js'
 import { planThresholdFires, armFinalRetry } from './lib/thresholds.js'
 import { estimateTokens, nowIso } from './lib/util.js'
+import { dshHome, inspectPresets } from './lib/engine-install.js'
+import { hasOpenCompaction, planBoundary } from './lib/boundary.js'
+import { healStaleBoundary, insertBoundary } from './lib/boundary-insert.js'
+import { createRebuildSummarizer } from './lib/engine.js'
+import { hasEngine, installEngine, uninstallEngine, verifyEngine } from './lib/hot-swap.js'
+import { compactCheckpointSource, toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
 
 export const name = 'dsh-mimo-context'
 

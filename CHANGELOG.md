@@ -2,6 +2,16 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.12.3
+
+### Fixed
+
+- **0.12.2 在真实宿主里挂载失败（`failed`: `createRebuildSummarizer is not defined`）**：`index.js` 里 0.9–0.12 新增的调用全部缺少对应的 `import`——用字符串锚点做替换时锚点不匹配而静默未生效，`node --check` 只验语法、离线测试也只测纯函数，所以 CI 与模拟全绿而插件根本没加载。补回 7 条 import：`dshHome` / `inspectPresets`、`hasOpenCompaction` / `planBoundary`、`healStaleBoundary` / `insertBoundary`、`createRebuildSummarizer`、`hasEngine` / `installEngine` / `uninstallEngine` / `verifyEngine`、`compactCheckpointSource` / `toolPairingBalancedBefore` / `toolPairingBalancedAfter`。
+
+### Added
+
+- `test/load-smoke.test.mjs`：**真正的加载冒烟测试**——把包复制到临时目录，用桩 `node_modules` 提供 `@deepseek-ai/{dsh-llm,dsh-compaction,dsh-session,dsh-compaction-basic}`，`import` 入口并调用 `apply(ctx)`，断言三个钩子注册成功。这一条本可以在发布前抓住上述失败。
+
 ## 0.12.2
 
 ### Added
