@@ -2,6 +2,16 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.12.4
+
+### Fixed
+
+- **0.12.3 仍挂载失败（`tool "undefined" must declare output`）**：`mimo_task_progress` 的「默认关闭」写成了 `register({ ...(taskProgress ? {...} : {}) })`——关闭时传给 `tools.register()` 的是一个空对象，宿主立刻拒绝整行。改为真正的 `if (runtime.config.taskProgress) { register({...}) }`，关闭时**不调用** register。
+
+### Added
+
+- `test/load-smoke.test.mjs` 升级：给桩 ctx 提供**会校验的** `tools` / `commands` 服务（无名、无 output、无 execute 的注册直接失败），`apply()` 必须注册出正好 5 个模型工具与全部命令。0.12.3 的失败在这一步就会暴露。
+
 ## 0.12.3
 
 ### Fixed

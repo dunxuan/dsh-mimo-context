@@ -37,14 +37,41 @@ test('the plugin imports and mounts against the host module names', async () => 
 
     const handlers = new Map()
     const warnings = []
+    const registeredTools = []
+    const registeredCommands = []
+    // Behave like the host where it matters: a tool without a name or output,
+    // or a command without a handler, is rejected at registration time. 0.12.3
+    // failed in the host exactly here (an empty object was passed to register).
+    const toolsService = {
+      register(definition) {
+        assert.equal(typeof definition.name, 'string', 'tool must declare a name')
+        assert.ok(definition.name.length > 0, 'tool name must not be empty')
+        assert.equal(typeof definition.output, 'object', 'tool "' + definition.name + '" must declare output')
+        assert.ok(definition.output !== null && typeof definition.output.schema === 'object', 'output.schema required')
+        assert.equal(typeof definition.execute, 'function', 'tool "' + definition.name + '" must declare execute')
+        registeredTools.push(definition.name)
+      },
+    }
+    const commandsService = {
+      register(definition) {
+        assert.equal(typeof definition.name, 'string', 'command must declare a name')
+        assert.equal(typeof definition.handler, 'function', 'command "' + definition.name + '" must declare a handler')
+        registeredCommands.push(definition.name)
+      },
+    }
     const ctx = {
       logger: { info() {}, warn(m) { warnings.push(String(m)) }, debug() {}, error() {} },
-      get() { return undefined },
+      get(name) { return name === 'tools' ? toolsService : name === 'commands' ? commandsService : undefined },
       on(name, fn) { handlers.set(name, fn); return () => {} },
       effect(fn) { try { return fn() } catch { return () => {} } },
       agents: { list: () => [] },
     }
     await mod.apply(ctx, {})
+    assert.deepEqual(registeredTools.sort(), [
+      'mimo_context_status', 'mimo_history_search', 'mimo_memory_read',
+      'mimo_memory_search', 'mimo_memory_write',
+    ], 'the default surface is the five model-facing tools')
+    assert.ok(registeredCommands.includes('mimo-status'), 'commands registered')
     assert.ok(handlers.has('agent/created'), 'agent/created registered')
     assert.ok(handlers.has('agent/pre-step'), 'agent/pre-step registered')
     assert.ok(handlers.has('agent/request-error'), 'agent/request-error registered')
