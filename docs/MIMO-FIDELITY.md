@@ -139,3 +139,21 @@ DSH 0.2.2 提供 `dsh-subagent` / `dsh-subagent-fork-in-process` / `dsh-agent-pr
 
 
 
+
+## 10. 0.12.5 增补（第三轮上游对照）
+
+两位独立评审（对照 `checkpoint.ts` / `checkpoint-align.ts` / `checkpoint-retry.ts` / `prune.ts` / `compaction.ts`）给出的差距清单，逐条对上游源码核实后落地：
+
+| 上游机制 | 处置 |
+|---|---|
+| `checkpoint-align.ts` delta 起点回退非 tool_result 的 user | **已移植**：`trimWriterMessages` 预算裁剪后回退到最近 user，slack 25% 封顶 |
+| `checkpoint.ts:911` delta 锚定 `last_checkpoint_message_id` | **部分采纳**：默认仍发全前缀（对应上游 `checkpoint.fork=true` 的前缀缓存路径，0.12.0 特性）；仅当裁剪会切掉未覆盖材料时才退化为锚点 delta，杜绝覆盖空洞 |
+| `checkpoint-retry.ts` 校验-反思重试 | **已移植（direct 档）**：违规反馈重跑 1 次；完整违规清单（逐节预算/去重）未移植，仍靠 § 结构校验 + 截断 |
+| `prune.ts servesCheckpoint` 排除 writer/dream/distill | **已移植**：`pluginChildSessions` 登记 `activation.childId`，pre-step 直接放行；本插件 dream/distill 为进程内执行、不派生会话 |
+| writer 5 分钟界日志 | **已移植**：`awaitWriterBounded` 超时 `logger.warn` |
+| `compaction.ts buildOverflowSummaryFallback` | **已移植**：引擎单一出口的合成历史指针摘要（abort 不掩盖） |
+| `compaction.ts shrinkLargeToolResults`（8K） | **回退压缩已移植**；`buildTail` 的保留尾收缩**不适用**——本插件 rebuild 用 `replaceAll` 只留 dump，无真实尾部消息 |
+| `fitsWithin` 拒绝前先收缩重渲染 | **已移植**：引擎路径与边界路径同款 caps 缩放 ≤2 次 |
+| `.prev` 多代 + `loadCheckpoints/renderIndex` | **不移植（低收益）**：维持单代 `.prev` + CAS |
+
+`engines.dsh` 按 SEAM-MIGRATION 的既定决议收紧为 `^0.3.0-rc.1`。全量测试 70 用例。

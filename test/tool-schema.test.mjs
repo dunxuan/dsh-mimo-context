@@ -92,10 +92,10 @@ test('engines.dsh admits the 0.3 line and rejects 0.4', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const range = manifest.engines?.dsh
   assert.equal(typeof range, 'string', 'engines.dsh must exist so peer ranges stop deciding')
-  // Three-part bounds only: a two-part "<0.3" is rewritten to "<0.3.0-0" by semver
-  // and silently rejects every 0.3 prerelease.
-  assert.match(range, /^>=0\.2\.2-rc\.1 <0\.4\.0-0$/)
-  assert.ok(!/<0\.3(?!\.)/.test(range), 'no two-part upper bound')
+  // ^0.3.0-rc.1 admits the whole 0.3 line (prereleases included) and stops at
+  // 0.4.0-0; a two-part "<0.4" would be rewritten by semver and is forbidden.
+  assert.match(range, /^\^0\.3\.0-rc\.1$/)
+  assert.ok(!/<0\.4(?!\.)/.test(range), 'no two-part upper bound')
 })
 
 test('tools.register() is only reached through the normalizing wrapper', () => {

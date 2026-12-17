@@ -26,7 +26,7 @@ import {
   maxAllowedFor,
 } from './lib/config.js'
 import { Store } from './lib/storage.js'
-import { SessionState, WindowCache } from './lib/state.js'
+import { SessionState, WindowCache, pluginChildSessions } from './lib/state.js'
 import { awaitWriter, startCheckpointWriter, classifyWriterFailure } from './lib/checkpoint.js'
 import { buildMemoryInjection, buildRebuildBlocks, runDream, runDistill } from './lib/memory.js'
 import { measure, previewRebuildFit, resolveRoute, resolveWindow, runRebuildTransaction } from './lib/compaction.js'
@@ -336,7 +336,12 @@ export function apply(ctx, rawConfig = {}) {
       return await Promise.race([
         state.writerPromise.then(() => 'success', () => 'failure'),
         new Promise((resolve) => {
-          timer = setTimeout(() => resolve('timeout'), ms)
+          timer = setTimeout(() => {
+            // Upstream logs the writer bound; a silent timeout hides a stuck
+            // writer behind a quiet fallback.
+            logger.warn(`dsh-mimo-context: checkpoint writer still running after ${ms}ms; continuing without it`)
+            resolve('timeout')
+          }, ms)
         }),
       ])
     } finally {
@@ -523,6 +528,9 @@ export function apply(ctx, rawConfig = {}) {
   async function onPreStep(payload, next) {
     const agent = payload?.agent
     if (!agent || !agent.session) return next()
+    // Children this plugin spawned (checkpoint writer) never run their own
+    // checkpoint ladder — MiMo's servesCheckpoint excludes writer/dream/distill.
+    if (pluginChildSessions.has(agent.session.id)) return next()
     // Per-actor policy (MiMo compacts each actor): a subagent keeps its own memory
     // scope unless mainOnly is set. Its session id keys the store, so the two never
     // share a checkpoint.

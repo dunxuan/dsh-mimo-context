@@ -2,6 +2,27 @@
 
 本文件记录 `dsh-mimo-context` 的对外变更。更早的版本细节见 git 历史与 tag。
 
+## 0.12.5
+
+### Fixed
+
+- **writer 输入对齐（MiMo `checkpoint-align`）**：预算裁剪后的起点回退到最近的 user 消息，writer 不再从回合中间开始；回退受 25% 预算 slack 约束，绝不会把刚应用的预算撑爆。
+- **覆盖保护（覆盖空洞修复）**：当输入裁剪会切掉「上次检查点尚未覆盖」的材料时，从锚点 `lastCheckpointSeq` 重新裁剪（此情况下牺牲前缀缓存），保证没有任何一段对话永远进不了检查点。
+- **校验-反思重试（MiMo `checkpoint-retry`）**：direct writer 的输出结构校验失败时，把违规清单反馈进指令重跑一次；不再一次结构失误就消耗掉整档阈值。
+- **writer 子会话自触发防护（MiMo `servesCheckpoint`）**：插件派生的 writer 子会话不再运行自己的检查点阶梯（`perActor` + 非 `mainOnly` 配置下会自触发）。
+- **writer 超时可观测**：`awaitWriterBounded` 超时现在写 `logger.warn`，不再静默返回 timeout。
+- **引擎收缩-再服务**：引擎路径的 rebuild dump 超过被遮蔽区时，先缩放非 checkpoint caps 重渲染（≤2 次，checkpoint § 永不缩放）再回退有损摘要——与边界路径同一策略，此前引擎路径一次超限就直接回退。
+- **后端摘要失败的合成兜底（MiMo `buildOverflowSummaryFallback`）**：引擎摘要与后端 LLM 摘要都失败时，返回固定的历史指针摘要（`mimo_history_search` + 检查点文件路径），压缩不再因摘要器故障整体失败、窗口不再卡死；signal 中止仍照常抛出。
+- **回退压缩收缩巨型工具结果（MiMo `shrinkLargeToolResults`）**：fallback compaction 的输入中超 8K token 的 tool result 替换为占位文本（提示重跑工具），单个巨型输出不再撑爆摘要调用。
+- **`engines.dsh` 收紧为 `^0.3.0-rc.1`**：插件已依赖 0.3 线 seam（`agentPresets.serviceFor`、`agents.list`、`effect`），peer 的 `dsh-compaction-basic` 也要求 `>=0.3.0-rc.1`；范围声明与实际能力一致（0.4 起被拒）。
+
+### Added
+
+- `test/writer-hardening.test.mjs`：8 条新测试——对齐行为、slack 边界、工具结果收缩为**真跑**（从宿主耦合源码中抽取纯函数实例化）；覆盖保护、校验重试、子会话防护、超时日志、引擎收缩为源码断言。全量 **70 用例**。
+
+### Notes
+
+- 评审（review4 / mimo3）清单中**未采纳**的两项及理由：① MiMo `buildTail` 的尾部工具结果收缩——本插件的 rebuild dump 用 `replaceAll` 只保留 dump、不保留真实尾部消息，不存在可被巨型工具结果撑住的保留尾；② `.prev` 多代保留 + 索引渲染——低收益，维持单代（已有 `.prev` 备份与 CAS），留待后续。
 ## 0.12.4
 
 ### Fixed

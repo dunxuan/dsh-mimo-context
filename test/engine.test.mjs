@@ -62,14 +62,20 @@ test('the engine overrides the documented sole hook and inherits the rest', () =
 
 test('every failure path falls back to the backend summarizer', () => {
   // One implementation serves the mounted engine and the zero-touch install, and
-  // it has exactly one exit: the `original` summarizer bound by the caller.
+  // every miss funnels through serveOriginal — the single wrapper around the
+  // `original` summarizer bound by the caller.
   assert.match(engineCode, /export function createRebuildSummarizer\(deps\)/)
-  const fallbacks = [...engineCode.matchAll(/return original\(input, agent, signal\)/g)].length
-  assert.ok(fallbacks >= 1, 'every miss must reach the backend summarizer')
+  const exits = [...engineCode.matchAll(/return serveOriginal\(\)/g)].length
+  assert.ok(exits >= 2, 'every miss must reach the backend summarizer wrapper')
+  assert.match(engineCode, /return await original\(input, agent, signal\)/)
   // Lossless-or-nothing: a span the digest cannot carry falls back before serving.
   assert.match(engineCode, /const carried = spanTokens <= \(config\.spanDigestTokens \?\? 24000\)/)
   assert.match(engineCode, /catch \(error\) \{[\s\S]*?logger\?\.warn\?\.\(/)
-  assert.equal(/throw error/.test(engineCode), false, 'a memory failure must never propagate out of summarize()')
+  // A memory failure must never propagate out of summarize() — the only rethrows
+  // are an aborted signal and an unreachable null-fallback guard.
+  const rethrows = [...engineCode.matchAll(/throw error/g)].length
+  assert.equal(rethrows, 2, 'only the abort guard and the null-fallback guard may rethrow')
+  assert.match(engineCode, /if \(signal\?\.aborted\) throw error/)
   // The class must delegate, so the two entry points cannot drift apart.
   assert.match(engineCode, /return this\.rebuildSummarizer\(input, agent, signal, super\.summarize\.bind\(this\)\)/)
 })
@@ -97,11 +103,15 @@ test('a checkpoint carries text only', () => {
 })
 
 test('the engine refuses a too-large dump before the host guard can fail it', () => {
-  assert.match(engineCode, /fitsWithin\(replacementTokens, shadowedTokens\)/)
+  assert.match(engineCode, /fitsWithin\(replacementTokens, spanTokens\)/)
   assert.match(engineCode, /estimateFramed\(/)
   assert.match(engineCode, /estimateMessages\(input\?\.messages\)/)
-  assert.match(engineCode, /textOnlyBlocks\(built\.blocks\)/)
+  assert.match(engineCode, /textOnlyBlocks\(rendered\.blocks\)/)
   assert.match(engineCode, /signal\?\.throwIfAborted\?\.\(\)/)
+  // Shrink-then-serve: an over-budget dump rescales the non-checkpoint caps and
+  // re-renders (at most twice) before the lossy backend summarizer is used.
+  assert.match(engineCode, /for \(let pass = 0; pass < 2 && result !== null; pass \+= 1\)/)
+  assert.match(engineCode, /scaled non-checkpoint caps/)
 })
 
 test('the plugin stands down when the engine owns the window', () => {
@@ -144,7 +154,17 @@ test('the digest respects its budget and skips empty spans', () => {
 test('a dump without a successful writer is never served', () => {
   // The store would render a template, which must not replace real history.
   assert.match(engineCode, /const covered = Number\.isFinite\(meta\.writerCalls\) && meta\.writerCalls > 0/)
-  assert.match(engineCode, /const built = covered \? buildRebuildBlocks/)
+  assert.match(engineCode, /const rendered = covered \? buildRebuildBlocks/)
+})
+
+test('a failed backend summary degrades to a history-pointer summary', () => {
+  // MiMo buildOverflowSummaryFallback: the window must never be left
+  // uncompacted because the summarizer itself failed.
+  assert.match(engineCode, /serving the synthetic history-pointer summary/)
+  assert.match(engineCode, /mimo_history_search with a query about the earlier work/)
+  assert.match(engineCode, /summaryResultFromBlocks\(\[\{ type: 'text', text: synthetic \}\]\)/)
+  // An aborted signal is not a failure to mask.
+  assert.match(engineCode, /if \(signal\?\.aborted\) throw error/)
 })
 
 test('the writer replays the session prefix and its tool schemas', () => {

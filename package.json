@@ -1,6 +1,6 @@
 {
   "name": "dsh-mimo-context",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "description": "MiMo Code-style infinite context for DeepSeek Harness: threshold checkpoints, watermark writer, MiMo rebuild-context dump, session/project/global memory, and ordinary-compaction fallback.",
   "type": "module",
   "main": "index.js",
@@ -55,7 +55,7 @@
   "license": "MIT",
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+    "dsh": "^0.3.0-rc.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
