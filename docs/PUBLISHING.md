@@ -276,3 +276,16 @@ Remove-Item "$env:LOCALAPPDATA\pnpm-cache\lockfile-verified.jsonl" -Force
 2. 该 profile 的 `pnpm-workspace.yaml` 里原本已积压了二十多条 `minimumReleaseAgeExclude`，全是历史上各次镜像滞后的补丁。这说明问题不是偶发，**每次发版都可能重现**，第 3 节自动化不是可选项。
 
 > 补充：`dsh-mimo-context` 的 GitHub Release tarball 走国内网络同样不稳（代理对 release-assets 返回 504，直连约 1.5 KB/s）。所以「等不及镜像就用 GitHub 装」这条退路对大文件并不可靠，别把它当成镜像同步的替代方案。
+
+## 7. 事件记录：2026-12-18（0.12.5 发布）
+
+| 项 | 值 |
+|---|---|
+| 发布版本 | `dsh-mimo-context@0.12.5`（此前 registry 停在 0.6.2） |
+| npm 可查到时间 | 2026-12-18T07:28Z 左右（`npm publish` 返回后约 4 分钟才在 packument 可见，期间 npm 提示 "being processed"） |
+| 发布认证 | `npm login --auth-type=web`（浏览器 + 保存的通行密钥/Windows Hello）；`npm publish` 需要 TTY 才会走浏览器 OTP 流程（非 TTY 直接 `EOTP`） |
+| 遇到的竞态 | `postpublish` 立即催镜像 → 镜像 `state=success` 但 `0.12.5` 仍缺失（上游还没处理完）→ 脚本按设计报错退出 |
+| 处理 | 官方源可见后重跑 `node scripts/sync-mirror.mjs` → 镜像 `latest=0.12.5`，tarball 132189 bytes 可下 |
+| 修复 | `scripts/sync-mirror.mjs` 遇到「success 但版本缺失」不再立刻失败，而是隔 10s 重新排队（最多 6 次）；`npm publish` 本身的 postpublish 失败不影响已发布的版本 |
+
+另：本次发布前清掉了 `lib/` 下遗留的 `*.bak-*` 备份文件（`files` 里的 `lib` 是整目录打包，备份会被一并带进 tarball）。

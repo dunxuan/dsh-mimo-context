@@ -18,6 +18,10 @@ const version = process.argv[3] ?? pkg.version
 const base = 'https://registry.npmmirror.com/-/package'
 const POLL_MS = 5000
 const MAX_POLLS = 60 // 5 分钟上限
+// npm publish 返回后官方源可能仍在后台处理（"being processed"），此时立即催镜像会得到
+// state=success 但版本还不存在。遇到这种竞态就隔一会儿重新排队，直到版本真的出现。
+const REQUEUE_MAX = 6
+const REQUEUE_MS = 10000
 
 const fail = (message) => {
   console.error(`[sync-mirror] ${message}`)
@@ -32,14 +36,19 @@ if (!job.ok) fail(`sync not accepted: ${JSON.stringify(job)}`)
 
 console.log(`[sync-mirror] queued ${job.id} (state=${job.state})`)
 
-for (let i = 1; i <= MAX_POLLS; i++) {
+let requeues = 0
+let polls = 0
+let jobId = job.id
+for (;;) {
+  polls += 1
+  if (polls > MAX_POLLS + REQUEUE_MAX * 3) fail(`timed out after ${MAX_POLLS + REQUEUE_MAX * 3} polls (job ${jobId})`)
   await new Promise((resolve) => setTimeout(resolve, POLL_MS))
 
-  const status = await (await fetch(`${base}/${name}/syncs/${job.id}`)).json()
-  console.log(`[sync-mirror] ${i}/${MAX_POLLS} state=${status.state}`)
+  const status = await (await fetch(`${base}/${name}/syncs/${jobId}`)).json()
+  console.log(`[sync-mirror] ${polls}/${MAX_POLLS + REQUEUE_MAX * 3} state=${status.state} (job ${jobId})`)
 
   if (status.state === 'failed') {
-    fail(`sync failed (job ${job.id}${status.logUrl ? `, log ${status.logUrl}` : ''})`)
+    fail(`sync failed (job ${jobId}${status.logUrl ? `, log ${status.logUrl}` : ''})`)
   }
 
   if (status.state !== 'success') continue
@@ -51,7 +60,17 @@ for (let i = 1; i <= MAX_POLLS; i++) {
 
   console.log(`[sync-mirror] mirror latest=${latest} hasVersion=${hasVersion} time=${publishedAt ?? 'n/a'}`)
 
-  if (!hasVersion) fail(`mirror reported success but ${version} is still missing`)
+  if (!hasVersion) {
+    if (requeues >= REQUEUE_MAX) fail(`mirror reported success but ${version} is still missing after ${requeues} requeues`)
+    requeues += 1
+    console.log(`[sync-mirror] mirror has no ${version} yet (npm may still be processing); requeue ${requeues}/${REQUEUE_MAX}`)
+    await new Promise((resolve) => setTimeout(resolve, REQUEUE_MS))
+    const again = await fetch(`${base}/${name}/syncs`, { method: 'PUT' })
+    const requeued = again.ok ? await again.json() : null
+    if (!requeued?.ok) fail(`sync requeue rejected: HTTP ${again.status}`)
+    jobId = requeued.id
+    continue
+  }
   if (version && !publishedAt) {
     fail(`mirror has ${version} but no publish timestamp; pnpm will still reject the lockfile`)
   }
@@ -66,5 +85,3 @@ for (let i = 1; i <= MAX_POLLS; i++) {
   console.log('[sync-mirror] done')
   process.exit(0)
 }
-
-fail(`timed out after ${(POLL_MS * MAX_POLLS) / 1000}s (job ${job.id})`)
